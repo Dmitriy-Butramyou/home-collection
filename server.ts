@@ -1,6 +1,7 @@
 import express, { Request, Response } from 'express';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
 
 const app = express();
@@ -10,6 +11,7 @@ app.use(express.json({ limit: '15mb' }));
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DATA_FILE = path.join(DATA_DIR, 'library.json');
+const DATA_AUTH_FILE = path.join(DATA_DIR, 'auth.json');
 const INITIAL_FILE = path.join(process.cwd(), 'src', 'data', 'initialBooks.json');
 
 interface Book {
@@ -29,8 +31,98 @@ interface Book {
   updatedAt: string;
 }
 
+interface AllowedUser {
+  id: string;
+  name: string;
+  email: string;
+  pin: string;
+  role: 'admin' | 'member';
+  createdAt: string;
+}
+
+interface AuthData {
+  allowedUsers: AllowedUser[];
+  familyPasscode: string;
+  sessions: Record<string, { userId: string; expiresAt: number }>;
+}
+
 // In-memory cache synced to disk
 let booksCache: Book[] = [];
+let authCache: AuthData = {
+  allowedUsers: [
+    {
+      id: 'dima',
+      name: 'Dima',
+      email: 'D.Butramyou@gmail.com',
+      pin: '1984',
+      role: 'admin',
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'masha',
+      name: 'Masha',
+      email: 'masha@family.local',
+      pin: '2025',
+      role: 'admin',
+      createdAt: new Date().toISOString(),
+    },
+  ],
+  familyPasscode: 'library123',
+  sessions: {},
+};
+
+function loadAuthData(): AuthData {
+  try {
+    if (fs.existsSync(DATA_AUTH_FILE)) {
+      const raw = fs.readFileSync(DATA_AUTH_FILE, 'utf8');
+      authCache = JSON.parse(raw);
+      // Ensure Dima and Masha are present
+      if (!authCache.allowedUsers.some((u) => u.id === 'dima')) {
+        authCache.allowedUsers.unshift({
+          id: 'dima',
+          name: 'Dima',
+          email: 'D.Butramyou@gmail.com',
+          pin: '1984',
+          role: 'admin',
+          createdAt: new Date().toISOString(),
+        });
+      }
+      if (!authCache.allowedUsers.some((u) => u.id === 'masha')) {
+        authCache.allowedUsers.push({
+          id: 'masha',
+          name: 'Masha',
+          email: 'masha@family.local',
+          pin: '2025',
+          role: 'admin',
+          createdAt: new Date().toISOString(),
+        });
+      }
+      return authCache;
+    }
+  } catch (err) {
+    console.error('Error reading auth.json, initializing default:', err);
+  }
+
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  fs.writeFileSync(DATA_AUTH_FILE, JSON.stringify(authCache, null, 2));
+  return authCache;
+}
+
+function saveAuthData(): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(DATA_AUTH_FILE, JSON.stringify(authCache, null, 2));
+  } catch (err) {
+    console.error('Failed to persist auth.json:', err);
+  }
+}
+
+// Load auth on boot
+loadAuthData();
 
 function loadBooks(): Book[] {
   try {
@@ -81,15 +173,283 @@ function getTodayString(): string {
   return d.toISOString().split('T')[0];
 }
 
-// ================= API ROUTES =================
+// ================= AUTH MIDDLEWARE & ROUTES =================
+
+function requireAuth(req: Request, res: Response, next: () => void) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Authentication required. This library is private.' });
+  }
+
+  const token = authHeader.split(' ')[1];
+  const session = authCache.sessions[token];
+  if (!session) {
+    return res.status(401).json({ error: 'Invalid or expired session. Please log in.' });
+  }
+
+  if (Date.now() > session.expiresAt) {
+    delete authCache.sessions[token];
+    saveAuthData();
+    return res.status(401).json({ error: 'Session expired. Please log in again.' });
+  }
+
+  const user = authCache.allowedUsers.find((u) => u.id === session.userId);
+  if (!user) {
+    return res.status(401).json({ error: 'User is not authorized for this library.' });
+  }
+
+  (req as any).user = user;
+  (req as any).token = token;
+  next();
+}
+
+// Check session status & get allowed public profiles
+app.get('/api/auth/status', (req: Request, res: Response) => {
+  const authHeader = req.headers.authorization;
+  const allowedProfiles = authCache.allowedUsers.map((u) => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+  }));
+
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.json({ authenticated: false, allowedProfiles });
+  }
+
+  const token = authHeader.split(' ')[1];
+  const session = authCache.sessions[token];
+  if (!session || Date.now() > session.expiresAt) {
+    return res.json({ authenticated: false, allowedProfiles });
+  }
+
+  const user = authCache.allowedUsers.find((u) => u.id === session.userId);
+  if (!user) {
+    return res.json({ authenticated: false, allowedProfiles });
+  }
+
+  res.json({
+    authenticated: true,
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+    },
+    allowedProfiles,
+  });
+});
+
+// Login endpoint
+app.post('/api/auth/login', (req: Request, res: Response) => {
+  const { userId, email, pin, passcode, rememberMe } = req.body;
+
+  let matchedUser: AllowedUser | undefined;
+
+  // 1. Check family passcode
+  if (passcode && passcode.trim() === authCache.familyPasscode) {
+    matchedUser = userId
+      ? authCache.allowedUsers.find((u) => u.id === userId)
+      : authCache.allowedUsers.find((u) => u.id === 'dima') || authCache.allowedUsers[0];
+  }
+
+  // 2. Check userId + PIN or PIN alone
+  if (!matchedUser && pin) {
+    if (userId) {
+      const user = authCache.allowedUsers.find((u) => u.id === userId);
+      if (user && user.pin === pin.trim()) {
+        matchedUser = user;
+      }
+    } else {
+      const user = authCache.allowedUsers.find((u) => u.pin === pin.trim());
+      if (user) {
+        matchedUser = user;
+      }
+    }
+  }
+
+  // 3. Check email + PIN
+  if (!matchedUser && email && pin) {
+    const user = authCache.allowedUsers.find(
+      (u) => u.email.toLowerCase() === email.trim().toLowerCase()
+    );
+    if (user && user.pin === pin.trim()) {
+      matchedUser = user;
+    }
+  }
+
+  if (!matchedUser) {
+    return res.status(401).json({ error: 'Incorrect PIN. Access denied.' });
+  }
+
+  // Generate secure token
+  const token = crypto.randomBytes(32).toString('hex');
+  const validDurationMs = rememberMe ? 90 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+  authCache.sessions[token] = {
+    userId: matchedUser.id,
+    expiresAt: Date.now() + validDurationMs,
+  };
+  saveAuthData();
+
+  res.json({
+    success: true,
+    token,
+    user: {
+      id: matchedUser.id,
+      name: matchedUser.name,
+      email: matchedUser.email,
+      role: matchedUser.role,
+    },
+  });
+});
+
+// Logout endpoint
+app.post('/api/auth/logout', (req: Request, res: Response) => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.split(' ')[1];
+    delete authCache.sessions[token];
+    saveAuthData();
+  }
+  res.json({ success: true, message: 'Logged out successfully.' });
+});
+
+// Allowed users management (requires auth)
+app.get('/api/auth/allowed-users', requireAuth, (req: Request, res: Response) => {
+  const users = authCache.allowedUsers.map((u) => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    createdAt: u.createdAt,
+    hasPin: Boolean(u.pin),
+  }));
+  res.json({
+    users,
+    familyPasscodeSet: Boolean(authCache.familyPasscode),
+  });
+});
+
+// Update PIN (requires auth)
+app.post('/api/auth/update-pin', requireAuth, (req: Request, res: Response) => {
+  const currentUser = (req as any).user as AllowedUser;
+  const { targetUserId, oldPin, newPin } = req.body;
+
+  if (!newPin || newPin.trim().length < 4) {
+    return res.status(400).json({ error: 'PIN/Passcode must be at least 4 characters.' });
+  }
+
+  const targetId = targetUserId || currentUser.id;
+  const targetUser = authCache.allowedUsers.find((u) => u.id === targetId);
+
+  if (!targetUser) {
+    return res.status(404).json({ error: 'User not found.' });
+  }
+
+  // Non-admins can only change their own PIN with correct oldPin
+  if (targetId === currentUser.id && currentUser.role !== 'admin') {
+    if (targetUser.pin && targetUser.pin !== oldPin?.trim()) {
+      return res.status(401).json({ error: 'Existing PIN is incorrect.' });
+    }
+  }
+
+  targetUser.pin = newPin.trim();
+  saveAuthData();
+
+  res.json({ success: true, message: `PIN updated for ${targetUser.name}.` });
+});
+
+// Add newly allowed person (requires auth, admin only)
+app.post('/api/auth/add-user', requireAuth, (req: Request, res: Response) => {
+  const currentUser = (req as any).user as AllowedUser;
+  if (currentUser.role !== 'admin') {
+    return res.status(403).json({ error: 'Only admins (Dima/Masha) can invite new users.' });
+  }
+
+  const { name, email, pin, role } = req.body;
+  if (!name?.trim() || !pin?.trim()) {
+    return res.status(400).json({ error: 'Name and initial PIN are required.' });
+  }
+
+  const id = name.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'user_' + Date.now();
+  if (authCache.allowedUsers.some((u) => u.id === id || (email && u.email === email))) {
+    return res.status(400).json({ error: 'A user with this name or email already exists.' });
+  }
+
+  const newUser: AllowedUser = {
+    id,
+    name: name.trim(),
+    email: email?.trim() || `${id}@family.local`,
+    pin: pin.trim(),
+    role: role === 'admin' ? 'admin' : 'member',
+    createdAt: new Date().toISOString(),
+  };
+
+  authCache.allowedUsers.push(newUser);
+  saveAuthData();
+
+  res.status(201).json({
+    success: true,
+    user: {
+      id: newUser.id,
+      name: newUser.name,
+      email: newUser.email,
+      role: newUser.role,
+    },
+  });
+});
+
+// Remove allowed person (admin only)
+app.delete('/api/auth/remove-user/:id', requireAuth, (req: Request, res: Response) => {
+  const currentUser = (req as any).user as AllowedUser;
+  if (currentUser.role !== 'admin') {
+    return res.status(403).json({ error: 'Only admins can remove users.' });
+  }
+
+  const targetId = req.params.id;
+  if (targetId === 'dima' || targetId === 'masha') {
+    return res.status(400).json({ error: 'Cannot remove primary library owners (Dima and Masha).' });
+  }
+
+  authCache.allowedUsers = authCache.allowedUsers.filter((u) => u.id !== targetId);
+  // Clear any sessions for removed user
+  for (const [token, sess] of Object.entries(authCache.sessions)) {
+    if (sess.userId === targetId) {
+      delete authCache.sessions[token];
+    }
+  }
+  saveAuthData();
+
+  res.json({ success: true, message: 'User removed from allowed list.' });
+});
+
+// Update family passcode (admin only)
+app.post('/api/auth/update-family-passcode', requireAuth, (req: Request, res: Response) => {
+  const currentUser = (req as any).user as AllowedUser;
+  if (currentUser.role !== 'admin') {
+    return res.status(403).json({ error: 'Only admins can update the family passcode.' });
+  }
+
+  const { newPasscode } = req.body;
+  if (!newPasscode || newPasscode.trim().length < 6) {
+    return res.status(400).json({ error: 'Family passcode must be at least 6 characters.' });
+  }
+
+  authCache.familyPasscode = newPasscode.trim();
+  saveAuthData();
+
+  res.json({ success: true, message: 'Family passcode updated successfully.' });
+});
+
+// ================= BOOK API ROUTES (PROTECTED) =================
 
 // Get all books
-app.get('/api/books', (req: Request, res: Response) => {
+app.get('/api/books', requireAuth, (req: Request, res: Response) => {
   res.json(booksCache);
 });
 
 // Get single book
-app.get('/api/books/:id', (req: Request, res: Response) => {
+app.get('/api/books/:id', requireAuth, (req: Request, res: Response) => {
   const book = booksCache.find((b) => b.id === req.params.id);
   if (!book) {
     return res.status(404).json({ error: 'Book not found' });
@@ -98,7 +458,7 @@ app.get('/api/books/:id', (req: Request, res: Response) => {
 });
 
 // Quick Add (only title & author required)
-app.post('/api/books/quick-add', async (req: Request, res: Response) => {
+app.post('/api/books/quick-add', requireAuth, async (req: Request, res: Response) => {
   const { title, author } = req.body;
   if (!title?.trim() || !author?.trim()) {
     return res.status(400).json({ error: 'Title and Author are mandatory.' });
@@ -131,7 +491,7 @@ app.post('/api/books/quick-add', async (req: Request, res: Response) => {
 });
 
 // Full Add book
-app.post('/api/books', async (req: Request, res: Response) => {
+app.post('/api/books', requireAuth, async (req: Request, res: Response) => {
   const {
     title,
     author,
@@ -188,7 +548,7 @@ app.post('/api/books', async (req: Request, res: Response) => {
 });
 
 // Update book
-app.put('/api/books/:id', (req: Request, res: Response) => {
+app.put('/api/books/:id', requireAuth, (req: Request, res: Response) => {
   const index = booksCache.findIndex((b) => b.id === req.params.id);
   if (index === -1) {
     return res.status(404).json({ error: 'Book not found' });
@@ -240,7 +600,7 @@ app.put('/api/books/:id', (req: Request, res: Response) => {
 });
 
 // Delete book
-app.delete('/api/books/:id', (req: Request, res: Response) => {
+app.delete('/api/books/:id', requireAuth, (req: Request, res: Response) => {
   const initialLength = booksCache.length;
   booksCache = booksCache.filter((b) => b.id !== req.params.id);
   if (booksCache.length === initialLength) {
@@ -250,40 +610,247 @@ app.delete('/api/books/:id', (req: Request, res: Response) => {
   res.json({ success: true, message: 'Book deleted' });
 });
 
+// Russian edition cover lookup from FantLab (Laboratoriya Fantastiki - comprehensive Russian editions catalog)
+async function findFantlabCover(title: string, author: string): Promise<string | null> {
+  const cleanTitle = title.trim();
+  const cleanAuthor = author.trim();
+  if (!cleanTitle) return null;
+
+  const queries = [
+    `${cleanTitle} ${cleanAuthor}`.trim(),
+    cleanTitle,
+  ];
+
+  for (const q of queries) {
+    try {
+      const res = await fetch(`https://api.fantlab.ru/search-works?q=${encodeURIComponent(q)}`, {
+        headers: { 'User-Agent': 'HomeLibraryApp/1.0 (library@local.app)' },
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as any;
+      const matches = data.matches || [];
+      if (!matches.length) continue;
+
+      // Check matches for picture edition ID
+      for (const m of matches.slice(0, 6)) {
+        const picId = m.pic_edition_id || m.pic_edition_id_auto;
+        if (picId && Number(picId) > 0) {
+          return `https://fantlab.ru/images/editions/big/${picId}`;
+        }
+      }
+
+      // If no direct pic_edition_id, check work endpoint for first match
+      const workId = matches[0]?.work_id;
+      if (workId) {
+        const workRes = await fetch(`https://api.fantlab.ru/work/${workId}`, {
+          headers: { 'User-Agent': 'HomeLibraryApp/1.0 (library@local.app)' },
+          signal: AbortSignal.timeout(3000),
+        });
+        if (workRes.ok) {
+          const workData = (await workRes.json()) as any;
+          const imgPath = workData.image || workData.image_preview;
+          if (imgPath) {
+            const cleanPath = imgPath.split('?')[0];
+            return `https://fantlab.ru${cleanPath}`;
+          }
+        }
+      }
+    } catch {
+      // continue
+    }
+  }
+  return null;
+}
+
+// Wikipedia book cover search helper
+async function findWikipediaCover(title: string, author: string): Promise<string | null> {
+  const cleanTitle = title.trim();
+  const cleanAuthor = author.trim();
+  if (!cleanTitle) return null;
+
+  const isCyrillic = /[\u0400-\u04FF]/.test(cleanTitle) || /[\u0400-\u04FF]/.test(cleanAuthor);
+  const wikiLangs = isCyrillic ? ['ru'] : ['en', 'ru'];
+
+  for (const lang of wikiLangs) {
+    const titlesToTry = [
+      cleanTitle,
+      `${cleanTitle} (роман)`,
+      `${cleanTitle} (книга)`,
+      `${cleanTitle} (повесть)`,
+      `${cleanTitle} (novel)`,
+      `${cleanTitle} (book)`,
+    ];
+
+    for (const t of titlesToTry) {
+      try {
+        const url = `https://${lang}.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(t)}&prop=images|pageimages&pithumbsize=600&format=json`;
+        const res = await fetch(url, {
+          headers: { 'User-Agent': 'HomeLibraryApp/1.0 (library@local.app)' },
+          signal: AbortSignal.timeout(3000),
+        });
+        if (!res.ok) continue;
+        const data = (await res.json()) as any;
+        const page = Object.values(data.query?.pages || {})[0] as any;
+        if (!page || page.pageid === undefined) continue;
+
+        // If thumbnail exists and is not a generic wiki icon
+        if (
+          page.thumbnail?.source &&
+          !/icon|flag|symbol|wikimedia/i.test(page.thumbnail.source)
+        ) {
+          return page.thumbnail.source;
+        }
+
+        // Check embedded images on page
+        const images = page.images || [];
+        for (const img of images) {
+          const imgTitle = img.title as string;
+          if (
+            /cover|обложка|witness|книга|novel|edition|first/i.test(imgTitle) &&
+            !/flag|icon|star|symbol|edit|logo/i.test(imgTitle)
+          ) {
+            const infoUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(imgTitle)}&prop=imageinfo&iiprop=url&iiurlwidth=600&format=json`;
+            const infoRes = await fetch(infoUrl, {
+              headers: { 'User-Agent': 'HomeLibraryApp/1.0 (library@local.app)' },
+              signal: AbortSignal.timeout(3000),
+            });
+            const infoData = (await infoRes.json()) as any;
+            const imgPage = Object.values(infoData.query?.pages || {})[0] as any;
+            const thumb = imgPage?.imageinfo?.[0]?.thumburl || imgPage?.imageinfo?.[0]?.url;
+            if (thumb) return thumb;
+          }
+        }
+      } catch {
+        // continue
+      }
+    }
+  }
+  return null;
+}
+
 // Helper cover fetcher function
 async function tryFetchCover(title: string, author: string, isbn?: string): Promise<string | null> {
-  // If ISBN provided, try OpenLibrary ISBN cover
-  if (isbn) {
-    const cleanIsbn = isbn.replace(/[^0-9X]/gi, '');
-    if (cleanIsbn) {
-      return `https://covers.openlibrary.org/b/isbn/${cleanIsbn}-M.jpg?default=false`;
+  const cleanTitle = (title || '').trim();
+  const cleanAuthor = (author || '').trim();
+  const isCyrillic = /[\u0400-\u04FF]/.test(cleanTitle) || /[\u0400-\u04FF]/.test(cleanAuthor);
+
+  // 1. If Cyrillic, prioritize Russian databases so we get the Russian cover edition!
+  if (isCyrillic && cleanTitle) {
+    try {
+      const flCover = await findFantlabCover(cleanTitle, cleanAuthor);
+      if (flCover) {
+        return flCover;
+      }
+    } catch {
+      // continue
+    }
+
+    try {
+      const ruWikiCover = await findWikipediaCover(cleanTitle, cleanAuthor);
+      if (ruWikiCover) {
+        return ruWikiCover;
+      }
+    } catch {
+      // continue
     }
   }
 
-  // Try Open Library search
-  try {
-    const query = `${title} ${author}`.trim();
-    const olUrl = `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=4`;
-    const olRes = await fetch(olUrl, { headers: { 'User-Agent': 'HomeLibraryApp/1.0' } });
-    if (olRes.ok) {
-      const olData: any = await olRes.json();
-      const docWithCover = olData.docs?.find((d: any) => d.cover_i);
-      if (docWithCover?.cover_i) {
-        return `https://covers.openlibrary.org/b/id/${docWithCover.cover_i}-M.jpg`;
+  // 2. If ISBN provided, try OpenLibrary ISBN cover
+  if (isbn) {
+    const cleanIsbn = isbn.replace(/[^0-9X]/gi, '');
+    if (cleanIsbn) {
+      try {
+        const testRes = await fetch(`https://covers.openlibrary.org/b/isbn/${cleanIsbn}-M.jpg?default=false`, {
+          method: 'HEAD',
+          signal: AbortSignal.timeout(3000),
+        });
+        if (testRes.ok) {
+          return `https://covers.openlibrary.org/b/isbn/${cleanIsbn}-M.jpg`;
+        }
+      } catch {
+        // continue
       }
     }
-  } catch (e) {
+  }
+
+  // 3. For non-Cyrillic books or as fallback, try Wikipedia
+  if (!isCyrillic && cleanTitle) {
+    try {
+      const wikiCover = await findWikipediaCover(cleanTitle, cleanAuthor);
+      if (wikiCover) {
+        return wikiCover;
+      }
+    } catch {
+      // continue
+    }
+  }
+
+  // 4. Try Google Books API
+  try {
+    const gQuery = `${cleanTitle} ${cleanAuthor}`.trim();
+    if (gQuery) {
+      const gUrl = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(gQuery)}&maxResults=4`;
+      const gRes = await fetch(gUrl, { signal: AbortSignal.timeout(3000) });
+      if (gRes.ok) {
+        const gData: any = await gRes.json();
+        const itemWithImage = gData.items?.find((it: any) => it.volumeInfo?.imageLinks?.thumbnail || it.volumeInfo?.imageLinks?.smallThumbnail);
+        if (itemWithImage) {
+          let imgUrl = itemWithImage.volumeInfo.imageLinks.thumbnail || itemWithImage.volumeInfo.imageLinks.smallThumbnail;
+          imgUrl = imgUrl.replace('http://', 'https://');
+          return imgUrl;
+        }
+      }
+    }
+  } catch {
+    // continue
+  }
+
+  // 5. Try Open Library search with short timeout
+  try {
+    const query = `${cleanTitle} ${cleanAuthor}`.trim();
+    if (query) {
+      const olUrl = `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=4`;
+      const olRes = await fetch(olUrl, {
+        headers: { 'User-Agent': 'HomeLibraryApp/1.0' },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (olRes.ok) {
+        const olData: any = await olRes.json();
+        const docWithCover = olData.docs?.find((d: any) => d.cover_i);
+        if (docWithCover?.cover_i) {
+          return `https://covers.openlibrary.org/b/id/${docWithCover.cover_i}-M.jpg`;
+        }
+      }
+    }
+  } catch {
     // Ignore error
   }
 
   return null;
 }
 
-// Cover search lookup endpoint
+// Cover search lookup endpoint - supports POST (clean JSON payload, no URL encoding issues) and GET
+app.post('/api/lookup-cover', async (req: Request, res: Response) => {
+  const { title = '', author = '', isbn = '' } = req.body || {};
+  if (!title && !author && !isbn) {
+    return res.status(400).json({ error: 'Provide title, author, or isbn' });
+  }
+  const coverUrl = await tryFetchCover(String(title), String(author), String(isbn));
+  res.json({ coverUrl });
+});
+
 app.get('/api/lookup-cover', async (req: Request, res: Response) => {
-  const title = (req.query.title as string) || '';
-  const author = (req.query.author as string) || '';
-  const isbn = (req.query.isbn as string) || '';
+  let title = (req.query.title as string) || '';
+  let author = (req.query.author as string) || '';
+  let isbn = (req.query.isbn as string) || '';
+
+  try {
+    if (title.includes('%')) title = decodeURIComponent(title);
+    if (author.includes('%')) author = decodeURIComponent(author);
+  } catch {
+    // Already decoded
+  }
 
   if (!title && !author && !isbn) {
     return res.status(400).json({ error: 'Provide title, author, or isbn' });
@@ -293,7 +860,7 @@ app.get('/api/lookup-cover', async (req: Request, res: Response) => {
   res.json({ coverUrl });
 });
 
-// ISBN lookup endpoint
+// ISBN lookup endpoint (public book metadata proxy)
 app.get('/api/lookup-isbn', async (req: Request, res: Response) => {
   const isbn = ((req.query.isbn as string) || '').replace(/[^0-9X]/gi, '');
   if (!isbn) {
@@ -356,7 +923,7 @@ app.get('/api/lookup-isbn', async (req: Request, res: Response) => {
 });
 
 // Reset data endpoint (if user wants to revert to pristine initial list)
-app.post('/api/reset-data', (req: Request, res: Response) => {
+app.post('/api/reset-data', requireAuth, (req: Request, res: Response) => {
   try {
     if (fs.existsSync(INITIAL_FILE)) {
       const raw = fs.readFileSync(INITIAL_FILE, 'utf8');
@@ -371,7 +938,7 @@ app.post('/api/reset-data', (req: Request, res: Response) => {
 });
 
 // Library statistics endpoint
-app.get('/api/stats', (req: Request, res: Response) => {
+app.get('/api/stats', requireAuth, (req: Request, res: Response) => {
   const total = booksCache.length;
   const dimaFinished = booksCache.filter((b) => b.dimaStatus === 'Finished').length;
   const dimaReading = booksCache.filter((b) => b.dimaStatus === 'Reading Now').length;

@@ -8,6 +8,7 @@ import {
   Calendar,
   Save,
   Search,
+  Loader2,
   Upload,
   Camera,
   BookOpen,
@@ -75,9 +76,26 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
 
   const handleFetchCoverOnline = async () => {
     setIsSearchingCover(true);
-    setSearchMsg('Searching Open Library & Google Books...');
+    setSearchMsg('Searching libraries & book databases...');
     try {
-      const res = await fetch(`/api/lookup-cover?title=${encodeURIComponent(title)}&author=${encodeURIComponent(author)}&isbn=${encodeURIComponent(isbn)}`);
+      const token = localStorage.getItem('home_library_auth_token');
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+
+      const res = await fetch('/api/lookup-cover', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          title: title.trim(),
+          author: author.trim(),
+          isbn: isbn.trim(),
+        }),
+      });
+
       const data = await res.json();
       if (data.coverUrl) {
         setCoverUrl(data.coverUrl);
@@ -170,9 +188,17 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
                   id="btn-fetch-cover-online"
                   onClick={handleFetchCoverOnline}
                   disabled={isSearchingCover}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 rounded-lg transition-colors border border-stone-200 dark:border-stone-700"
+                  className={`w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all border ${
+                    isSearchingCover
+                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700/60 cursor-wait'
+                      : 'bg-stone-100 dark:bg-stone-800 hover:bg-amber-50 dark:hover:bg-amber-950/30 hover:text-amber-900 dark:hover:text-amber-200 hover:border-amber-300 dark:hover:border-amber-700 text-stone-800 dark:text-stone-200 border-stone-200 dark:border-stone-700 active:scale-[0.98]'
+                  }`}
                 >
-                  <Search className="w-3.5 h-3.5" />
+                  {isSearchingCover ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700 dark:text-amber-400" />
+                  ) : (
+                    <Search className="w-3.5 h-3.5" />
+                  )}
                   <span>{isSearchingCover ? 'Searching...' : 'Find Cover'}</span>
                 </button>
 
@@ -230,7 +256,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <SuggestiveInput
                   id="detail-language"
-                  label="Language (Defaults to Russian)"
+                  label="Language"
                   value={language}
                   onChange={setLanguage}
                   options={availableLanguages}
@@ -239,7 +265,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
 
                 <SuggestiveInput
                   id="detail-genre"
-                  label="Genre (On-the-fly add)"
+                  label="Genre"
                   value={genre}
                   onChange={setGenre}
                   options={availableGenres}

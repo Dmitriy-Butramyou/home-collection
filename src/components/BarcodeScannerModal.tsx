@@ -121,7 +121,12 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     setIsLoadingDetails(true);
     setFeedback(`Looking up ISBN: ${isbn}...`);
     try {
-      const res = await fetch(`/api/lookup-isbn?isbn=${encodeURIComponent(isbn)}`);
+      const token = localStorage.getItem('home_library_auth_token');
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      const res = await fetch(`/api/lookup-isbn?isbn=${encodeURIComponent(isbn)}`, { headers });
       if (res.ok) {
         const data = await res.json();
         setScannedResult({

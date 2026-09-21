@@ -1,11 +1,14 @@
 import React from 'react';
-import { BookOpen, User, Plus, Barcode, Library } from 'lucide-react';
+import { BookOpen, User, Plus, Barcode, Library, Shield, LogOut } from 'lucide-react';
+import { AuthUser } from '../types';
 
 interface NavbarProps {
   currentTab: 'library' | 'dima' | 'masha';
   onChangeTab: (tab: 'library' | 'dima' | 'masha') => void;
   onOpenQuickAdd: () => void;
   onOpenBarcodeScan: () => void;
+  onOpenAccessSettings: () => void;
+  currentUser: AuthUser | null;
   dimaReadingCount: number;
   mashaReadingCount: number;
   totalBooks: number;
@@ -16,6 +19,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onChangeTab,
   onOpenQuickAdd,
   onOpenBarcodeScan,
+  onOpenAccessSettings,
+  currentUser,
   dimaReadingCount,
   mashaReadingCount,
   totalBooks,
@@ -49,7 +54,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               id="desktop-nav-library"
               onClick={() => onChangeTab('library')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all ${
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all cursor-pointer ${
                 currentTab === 'library'
                   ? 'bg-amber-700 text-white shadow-xs'
                   : 'text-stone-300 hover:text-white hover:bg-stone-700/60'
@@ -63,7 +68,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               id="desktop-nav-dima"
               onClick={() => onChangeTab('dima')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all ${
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all cursor-pointer ${
                 currentTab === 'dima'
                   ? 'bg-amber-800 text-white shadow-xs'
                   : 'text-stone-300 hover:text-white hover:bg-stone-700/60'
@@ -84,7 +89,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               id="desktop-nav-masha"
               onClick={() => onChangeTab('masha')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all ${
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all cursor-pointer ${
                 currentTab === 'masha'
                   ? 'bg-rose-700 text-white shadow-xs'
                   : 'text-stone-300 hover:text-white hover:bg-stone-700/60'
@@ -108,7 +113,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               id="desktop-btn-scan-isbn"
               onClick={onOpenBarcodeScan}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 border border-stone-700 transition-colors"
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 border border-stone-700 transition-colors cursor-pointer"
               title="Scan ISBN Barcode"
             >
               <Barcode className="w-4 h-4" />
@@ -119,24 +124,49 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               id="desktop-btn-quick-add"
               onClick={onOpenQuickAdd}
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-amber-700 hover:bg-amber-600 text-white shadow-sm transition-transform active:scale-95"
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-amber-700 hover:bg-amber-600 text-white shadow-sm transition-transform active:scale-95 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Quick Add</span>
+            </button>
+
+            {/* Access & User Profile Control Button */}
+            <button
+              type="button"
+              id="btn-desktop-access-control"
+              onClick={onOpenAccessSettings}
+              className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl bg-stone-800/90 hover:bg-stone-700 border border-stone-700/80 transition-colors cursor-pointer text-xs"
+              title="Manage Allowed Access & Security"
+            >
+              <div
+                className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-white ${
+                  currentUser?.id === 'dima'
+                    ? 'bg-amber-700'
+                    : currentUser?.id === 'masha'
+                    ? 'bg-rose-600'
+                    : 'bg-stone-600'
+                }`}
+              >
+                {currentUser?.name.charAt(0) || <User className="w-3.5 h-3.5" />}
+              </div>
+              <span className="font-semibold text-stone-200 hidden lg:inline">
+                {currentUser?.name || 'Access'}
+              </span>
+              <Shield className="w-3.5 h-3.5 text-emerald-400" />
             </button>
           </div>
         </div>
       </header>
 
       {/* Mobile-First Bottom Navigation Bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-stone-900/95 backdrop-blur-lg border-t border-stone-800 px-3 py-2 shadow-2xl safe-area-bottom">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-stone-900/95 backdrop-blur-lg border-t border-stone-800 px-2 py-1.5 shadow-2xl safe-area-bottom">
         <div className="flex items-center justify-around max-w-md mx-auto">
           {/* Library Tab */}
           <button
             type="button"
             id="mobile-nav-library"
             onClick={() => onChangeTab('library')}
-            className={`flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition-all ${
+            className={`flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl transition-all ${
               currentTab === 'library'
                 ? 'text-amber-400 font-bold'
                 : 'text-stone-400 hover:text-stone-200 font-medium'
@@ -151,7 +181,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             type="button"
             id="mobile-nav-dima"
             onClick={() => onChangeTab('dima')}
-            className={`relative flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition-all ${
+            className={`relative flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl transition-all ${
               currentTab === 'dima'
                 ? 'text-amber-400 font-bold'
                 : 'text-stone-400 hover:text-stone-200 font-medium'
@@ -164,7 +194,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 D
               </div>
               {dimaReadingCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 border-2 border-stone-900" />
+                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400 border border-stone-900" />
               )}
             </div>
             <span className="text-[10px] tracking-tight">Dima</span>
@@ -175,7 +205,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             type="button"
             id="mobile-nav-quick-add"
             onClick={onOpenQuickAdd}
-            className="w-11 h-11 -mt-4 rounded-full bg-amber-600 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform ring-4 ring-stone-900"
+            className="w-11 h-11 -mt-4 rounded-full bg-amber-600 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform ring-4 ring-stone-900 cursor-pointer"
             title="Quick Add Book"
           >
             <Plus className="w-6 h-6" />
@@ -186,7 +216,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             type="button"
             id="mobile-nav-masha"
             onClick={() => onChangeTab('masha')}
-            className={`relative flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition-all ${
+            className={`relative flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl transition-all ${
               currentTab === 'masha'
                 ? 'text-rose-400 font-bold'
                 : 'text-stone-400 hover:text-stone-200 font-medium'
@@ -199,22 +229,22 @@ export const Navbar: React.FC<NavbarProps> = ({
                 M
               </div>
               {mashaReadingCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-400 border-2 border-stone-900" />
+                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-rose-400 border border-stone-900" />
               )}
             </div>
             <span className="text-[10px] tracking-tight">Masha</span>
           </button>
 
-          {/* Barcode Scanner Button */}
+          {/* Access / Lock Settings Button */}
           <button
             type="button"
-            id="mobile-nav-barcode"
-            onClick={onOpenBarcodeScan}
-            className="flex flex-col items-center gap-1 py-1 px-3 rounded-xl text-stone-400 hover:text-stone-200 transition-all"
-            title="Scan ISBN Barcode"
+            id="mobile-nav-access-settings"
+            onClick={onOpenAccessSettings}
+            className="flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl text-stone-400 hover:text-stone-200 transition-all cursor-pointer"
+            title="Access & Security Settings"
           >
-            <Barcode className="w-5 h-5" />
-            <span className="text-[10px] tracking-tight">Scan</span>
+            <Shield className="w-5 h-5 text-emerald-400" />
+            <span className="text-[10px] tracking-tight">Access</span>
           </button>
         </div>
       </div>

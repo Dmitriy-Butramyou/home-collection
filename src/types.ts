@@ -22,3 +22,10 @@ export type UserProfile = 'all' | 'dima' | 'masha';
 export type GroupByOption = 'none' | 'language' | 'genre' | 'author';
 export type SortByOption = 'author_asc' | 'author_desc' | 'title_asc' | 'title_desc' | 'recent';
 export type ViewMode = 'grid' | 'list';
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: 'admin' | 'member';
+}
