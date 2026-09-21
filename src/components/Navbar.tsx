@@ -1,0 +1,223 @@
+import React from 'react';
+import { BookOpen, User, Plus, Barcode, Library } from 'lucide-react';
+
+interface NavbarProps {
+  currentTab: 'library' | 'dima' | 'masha';
+  onChangeTab: (tab: 'library' | 'dima' | 'masha') => void;
+  onOpenQuickAdd: () => void;
+  onOpenBarcodeScan: () => void;
+  dimaReadingCount: number;
+  mashaReadingCount: number;
+  totalBooks: number;
+}
+
+export const Navbar: React.FC<NavbarProps> = ({
+  currentTab,
+  onChangeTab,
+  onOpenQuickAdd,
+  onOpenBarcodeScan,
+  dimaReadingCount,
+  mashaReadingCount,
+  totalBooks,
+}) => {
+  return (
+    <>
+      {/* Desktop & Tablet Top Header */}
+      <header className="sticky top-0 z-40 w-full bg-stone-900/95 text-stone-100 backdrop-blur-md border-b border-stone-800 shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+          {/* Logo & App Name */}
+          <div
+            className="flex items-center gap-2.5 cursor-pointer select-none"
+            onClick={() => onChangeTab('library')}
+          >
+            <div className="w-9 h-9 rounded-xl bg-amber-700 flex items-center justify-center text-white shadow-md">
+              <Library className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="font-editorial text-xl font-bold tracking-tight text-white">
+                Home Library
+              </span>
+              <span className="hidden sm:inline-block ml-2 text-[11px] font-sans px-2 py-0.5 rounded-full bg-stone-800 text-stone-300 font-semibold border border-stone-700">
+                {totalBooks} Books
+              </span>
+            </div>
+          </div>
+
+          {/* Desktop Navigation Tabs */}
+          <nav className="hidden md:flex items-center gap-1 bg-stone-800/80 p-1 rounded-xl border border-stone-700/60 text-xs font-semibold">
+            <button
+              type="button"
+              id="desktop-nav-library"
+              onClick={() => onChangeTab('library')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all ${
+                currentTab === 'library'
+                  ? 'bg-amber-700 text-white shadow-xs'
+                  : 'text-stone-300 hover:text-white hover:bg-stone-700/60'
+              }`}
+            >
+              <BookOpen className="w-4 h-4" />
+              <span>Master Library</span>
+            </button>
+
+            <button
+              type="button"
+              id="desktop-nav-dima"
+              onClick={() => onChangeTab('dima')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all ${
+                currentTab === 'dima'
+                  ? 'bg-amber-800 text-white shadow-xs'
+                  : 'text-stone-300 hover:text-white hover:bg-stone-700/60'
+              }`}
+            >
+              <div className="w-5 h-5 rounded-full bg-amber-600 text-[10px] font-bold flex items-center justify-center">
+                D
+              </div>
+              <span>Dima&apos;s Dashboard</span>
+              {dimaReadingCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-black text-[10px] font-bold">
+                  {dimaReadingCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              id="desktop-nav-masha"
+              onClick={() => onChangeTab('masha')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all ${
+                currentTab === 'masha'
+                  ? 'bg-rose-700 text-white shadow-xs'
+                  : 'text-stone-300 hover:text-white hover:bg-stone-700/60'
+              }`}
+            >
+              <div className="w-5 h-5 rounded-full bg-rose-600 text-[10px] font-bold flex items-center justify-center">
+                M
+              </div>
+              <span>Masha&apos;s Dashboard</span>
+              {mashaReadingCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-rose-400 text-black text-[10px] font-bold">
+                  {mashaReadingCount}
+                </span>
+              )}
+            </button>
+          </nav>
+
+          {/* Desktop Actions */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              id="desktop-btn-scan-isbn"
+              onClick={onOpenBarcodeScan}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 border border-stone-700 transition-colors"
+              title="Scan ISBN Barcode"
+            >
+              <Barcode className="w-4 h-4" />
+              <span className="hidden sm:inline">Scan</span>
+            </button>
+
+            <button
+              type="button"
+              id="desktop-btn-quick-add"
+              onClick={onOpenQuickAdd}
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-amber-700 hover:bg-amber-600 text-white shadow-sm transition-transform active:scale-95"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Quick Add</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile-First Bottom Navigation Bar */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-stone-900/95 backdrop-blur-lg border-t border-stone-800 px-3 py-2 shadow-2xl safe-area-bottom">
+        <div className="flex items-center justify-around max-w-md mx-auto">
+          {/* Library Tab */}
+          <button
+            type="button"
+            id="mobile-nav-library"
+            onClick={() => onChangeTab('library')}
+            className={`flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition-all ${
+              currentTab === 'library'
+                ? 'text-amber-400 font-bold'
+                : 'text-stone-400 hover:text-stone-200 font-medium'
+            }`}
+          >
+            <BookOpen className="w-5 h-5" />
+            <span className="text-[10px] tracking-tight">Library</span>
+          </button>
+
+          {/* Dima Dashboard Tab */}
+          <button
+            type="button"
+            id="mobile-nav-dima"
+            onClick={() => onChangeTab('dima')}
+            className={`relative flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition-all ${
+              currentTab === 'dima'
+                ? 'text-amber-400 font-bold'
+                : 'text-stone-400 hover:text-stone-200 font-medium'
+            }`}
+          >
+            <div className="relative">
+              <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                currentTab === 'dima' ? 'bg-amber-500 text-black' : 'bg-stone-700 text-stone-200'
+              }`}>
+                D
+              </div>
+              {dimaReadingCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 border-2 border-stone-900" />
+              )}
+            </div>
+            <span className="text-[10px] tracking-tight">Dima</span>
+          </button>
+
+          {/* Floating Action Quick Add in Center */}
+          <button
+            type="button"
+            id="mobile-nav-quick-add"
+            onClick={onOpenQuickAdd}
+            className="w-11 h-11 -mt-4 rounded-full bg-amber-600 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform ring-4 ring-stone-900"
+            title="Quick Add Book"
+          >
+            <Plus className="w-6 h-6" />
+          </button>
+
+          {/* Masha Dashboard Tab */}
+          <button
+            type="button"
+            id="mobile-nav-masha"
+            onClick={() => onChangeTab('masha')}
+            className={`relative flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition-all ${
+              currentTab === 'masha'
+                ? 'text-rose-400 font-bold'
+                : 'text-stone-400 hover:text-stone-200 font-medium'
+            }`}
+          >
+            <div className="relative">
+              <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                currentTab === 'masha' ? 'bg-rose-500 text-black' : 'bg-stone-700 text-stone-200'
+              }`}>
+                M
+              </div>
+              {mashaReadingCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-400 border-2 border-stone-900" />
+              )}
+            </div>
+            <span className="text-[10px] tracking-tight">Masha</span>
+          </button>
+
+          {/* Barcode Scanner Button */}
+          <button
+            type="button"
+            id="mobile-nav-barcode"
+            onClick={onOpenBarcodeScan}
+            className="flex flex-col items-center gap-1 py-1 px-3 rounded-xl text-stone-400 hover:text-stone-200 transition-all"
+            title="Scan ISBN Barcode"
+          >
+            <Barcode className="w-5 h-5" />
+            <span className="text-[10px] tracking-tight">Scan</span>
+          </button>
+        </div>
+      </div>
+    </>
+  );
+};
