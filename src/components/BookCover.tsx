@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Book as BookIcon } from 'lucide-react';
 
 interface BookCoverProps {
@@ -39,6 +39,11 @@ export const BookCover: React.FC<BookCoverProps> = ({
   size = 'md',
 }) => {
   const [imageError, setImageError] = useState(false);
+
+  useEffect(() => {
+    setImageError(false);
+  }, [coverUrl]);
+
   const palette = getPalette(title + author);
 
   const sizeClasses = {

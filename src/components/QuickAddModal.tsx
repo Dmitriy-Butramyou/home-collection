@@ -19,8 +19,6 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   availableLanguages,
   availableGenres,
 }) => {
-  if (!isOpen) return null;
-
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [genre, setGenre] = useState('');
@@ -28,6 +26,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const [showMore, setShowMore] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -3,6 +3,16 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
+import {
+  getFirestoreDb,
+  doc,
+  getDoc,
+  setDoc,
+  deleteDoc,
+  collection,
+  getDocs,
+  writeBatch,
+} from './src/lib/firebaseServer';
 
 const app = express();
 const PORT = 3000;
@@ -34,16 +44,35 @@ interface Book {
 interface AllowedUser {
   id: string;
   name: string;
-  email: string;
-  pin: string;
+  pinHash: string;
   role: 'admin' | 'member';
   createdAt: string;
 }
 
 interface AuthData {
   allowedUsers: AllowedUser[];
-  familyPasscode: string;
+  familyPasscodeHash: string;
   sessions: Record<string, { userId: string; expiresAt: number }>;
+}
+
+// Secure password / PIN hashing utilities (PBKDF2 with unique salt)
+function hashPin(pin: string, salt?: string): string {
+  const actualSalt = salt || crypto.randomBytes(16).toString('hex');
+  const derivedKey = crypto.pbkdf2Sync(pin.trim(), actualSalt, 10000, 64, 'sha512').toString('hex');
+  return `pbkdf2:${actualSalt}:${derivedKey}`;
+}
+
+function verifyPin(pin: string, storedHash: string): boolean {
+  if (!storedHash) return false;
+  if (!storedHash.startsWith('pbkdf2:')) {
+    // Gracefully check legacy plain-text PIN and auto-upgrade
+    return pin.trim() === storedHash.trim();
+  }
+  const parts = storedHash.split(':');
+  if (parts.length !== 3) return false;
+  const [, salt, originalKey] = parts;
+  const derivedKey = crypto.pbkdf2Sync(pin.trim(), salt, 10000, 64, 'sha512').toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(derivedKey, 'hex'), Buffer.from(originalKey, 'hex'));
 }
 
 // In-memory cache synced to disk
@@ -53,36 +82,61 @@ let authCache: AuthData = {
     {
       id: 'dima',
       name: 'Dima',
-      email: 'D.Butramyou@gmail.com',
-      pin: '1984',
+      pinHash: hashPin('9513'),
       role: 'admin',
       createdAt: new Date().toISOString(),
     },
     {
       id: 'masha',
       name: 'Masha',
-      email: 'masha@family.local',
-      pin: '2025',
+      pinHash: hashPin('2025'),
       role: 'admin',
       createdAt: new Date().toISOString(),
     },
   ],
-  familyPasscode: 'library123',
+  familyPasscodeHash: hashPin('library123'),
   sessions: {},
 };
+
+function sanitizeUser(user: any): AllowedUser {
+  const pin = user.pin || '';
+  const pinHash = user.pinHash
+    ? (user.pinHash.startsWith('pbkdf2:') ? user.pinHash : hashPin(user.pinHash))
+    : (pin ? hashPin(pin) : hashPin('1234'));
+
+  return {
+    id: user.id,
+    name: user.name,
+    pinHash,
+    role: user.role === 'admin' ? 'admin' : 'member',
+    createdAt: user.createdAt || new Date().toISOString(),
+  };
+}
 
 function loadAuthData(): AuthData {
   try {
     if (fs.existsSync(DATA_AUTH_FILE)) {
       const raw = fs.readFileSync(DATA_AUTH_FILE, 'utf8');
-      authCache = JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      
+      let rawUsers: any[] = parsed.allowedUsers || [];
+      authCache.allowedUsers = rawUsers.map(sanitizeUser);
+      
+      if (parsed.familyPasscodeHash) {
+        authCache.familyPasscodeHash = parsed.familyPasscodeHash;
+      } else if (parsed.familyPasscode) {
+        authCache.familyPasscodeHash = hashPin(parsed.familyPasscode);
+      } else {
+        authCache.familyPasscodeHash = hashPin('library123');
+      }
+      authCache.sessions = parsed.sessions || {};
+
       // Ensure Dima and Masha are present
       if (!authCache.allowedUsers.some((u) => u.id === 'dima')) {
         authCache.allowedUsers.unshift({
           id: 'dima',
           name: 'Dima',
-          email: 'D.Butramyou@gmail.com',
-          pin: '1984',
+          pinHash: hashPin('9513'),
           role: 'admin',
           createdAt: new Date().toISOString(),
         });
@@ -91,8 +145,7 @@ function loadAuthData(): AuthData {
         authCache.allowedUsers.push({
           id: 'masha',
           name: 'Masha',
-          email: 'masha@family.local',
-          pin: '2025',
+          pinHash: hashPin('2025'),
           role: 'admin',
           createdAt: new Date().toISOString(),
         });
@@ -110,7 +163,50 @@ function loadAuthData(): AuthData {
   return authCache;
 }
 
+async function syncAuthWithFirestore(): Promise<void> {
+  const db = getFirestoreDb();
+  if (!db) return;
+
+  try {
+    const authSettingsRef = doc(db, 'settings', 'auth');
+    const authSnap = await getDoc(authSettingsRef);
+
+    if (authSnap.exists()) {
+      const remoteData = authSnap.data() as any;
+      if (remoteData.allowedUsers && Array.isArray(remoteData.allowedUsers) && remoteData.allowedUsers.length > 0) {
+        authCache.allowedUsers = remoteData.allowedUsers.map(sanitizeUser);
+      }
+      if (remoteData.familyPasscodeHash) {
+        authCache.familyPasscodeHash = remoteData.familyPasscodeHash;
+      } else if (remoteData.familyPasscode) {
+        authCache.familyPasscodeHash = hashPin(remoteData.familyPasscode);
+      }
+      if (remoteData.sessions) {
+        authCache.sessions = { ...authCache.sessions, ...remoteData.sessions };
+      }
+      // Save local clean backup
+      try {
+        if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+        fs.writeFileSync(DATA_AUTH_FILE, JSON.stringify(authCache, null, 2));
+      } catch {}
+      console.log('[Firestore] Synced auth & allowed users from Cloud Firestore with encrypted PINs.');
+    } else {
+      // First boot: Seed current auth settings to Cloud Firestore
+      await setDoc(authSettingsRef, {
+        allowedUsers: authCache.allowedUsers,
+        familyPasscodeHash: authCache.familyPasscodeHash,
+        sessions: authCache.sessions,
+        updatedAt: new Date().toISOString(),
+      });
+      console.log('[Firestore] Seeded initial encrypted auth to Cloud Firestore.');
+    }
+  } catch (err) {
+    console.error('[Firestore] Failed syncing auth with Firestore:', err);
+  }
+}
+
 function saveAuthData(): void {
+  // 1. Save local backup immediately with encrypted PINs
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -118,6 +214,20 @@ function saveAuthData(): void {
     fs.writeFileSync(DATA_AUTH_FILE, JSON.stringify(authCache, null, 2));
   } catch (err) {
     console.error('Failed to persist auth.json:', err);
+  }
+
+  // 2. Persist to Cloud Firestore asynchronously
+  const db = getFirestoreDb();
+  if (db) {
+    const authSettingsRef = doc(db, 'settings', 'auth');
+    setDoc(authSettingsRef, {
+      allowedUsers: authCache.allowedUsers,
+      familyPasscodeHash: authCache.familyPasscodeHash,
+      sessions: authCache.sessions,
+      updatedAt: new Date().toISOString(),
+    }).catch((err) => {
+      console.error('[Firestore] Error saving auth to cloud:', err);
+    });
   }
 }
 
@@ -153,6 +263,49 @@ function loadBooks(): Book[] {
   return booksCache;
 }
 
+async function syncBooksWithFirestore(): Promise<void> {
+  const db = getFirestoreDb();
+  if (!db) return;
+
+  try {
+    const booksCol = collection(db, 'books');
+    const snapshot = await getDocs(booksCol);
+
+    if (!snapshot.empty) {
+      const remoteBooks: Book[] = [];
+      snapshot.forEach((docSnap) => {
+        remoteBooks.push(docSnap.data() as Book);
+      });
+      // Sort books descending by updatedAt or createdAt
+      remoteBooks.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      booksCache = remoteBooks;
+
+      // Save local backup file
+      try {
+        if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+        fs.writeFileSync(DATA_FILE, JSON.stringify(booksCache, null, 2));
+      } catch {}
+      console.log(`[Firestore] Successfully loaded ${booksCache.length} books from Cloud Firestore.`);
+    } else {
+      // First boot: Seed all initial books to Firestore in batches
+      console.log(`[Firestore] Cloud database is empty. Migrating ${booksCache.length} books to Cloud Firestore...`);
+      const BATCH_SIZE = 400;
+      for (let i = 0; i < booksCache.length; i += BATCH_SIZE) {
+        const chunk = booksCache.slice(i, i + BATCH_SIZE);
+        const batch = writeBatch(db);
+        for (const book of chunk) {
+          const bRef = doc(db, 'books', book.id);
+          batch.set(bRef, book);
+        }
+        await batch.commit();
+      }
+      console.log(`[Firestore] Migrated all ${booksCache.length} books to Cloud Firestore permanently!`);
+    }
+  } catch (err) {
+    console.error('[Firestore] Error syncing books with Cloud Firestore:', err);
+  }
+}
+
 function saveBooks(): void {
   try {
     if (!fs.existsSync(DATA_DIR)) {
@@ -164,9 +317,53 @@ function saveBooks(): void {
   }
 }
 
+function cleanBookForFirestore(book: Book): Record<string, any> {
+  const cleaned: Record<string, any> = {};
+  for (const [key, value] of Object.entries(book)) {
+    if (value !== undefined) {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned;
+}
+
+// Helper to save a single book to Firestore cloud database
+async function persistBookToFirestore(book: Book): Promise<void> {
+  const db = getFirestoreDb();
+  if (!db) {
+    console.warn(`[Firestore] Cannot persist book ${book.id}: database not initialized.`);
+    return;
+  }
+  try {
+    const bookRef = doc(db, 'books', book.id);
+    const cleaned = cleanBookForFirestore(book);
+    await setDoc(bookRef, cleaned);
+    console.log(`[Firestore] Successfully persisted book "${book.title}" (${book.id}) to cloud Firestore.`);
+  } catch (err) {
+    console.error(`[Firestore] Failed saving book ${book.id} to cloud:`, err);
+    throw err;
+  }
+}
+
+// Helper to delete a book from Firestore cloud database
+async function deleteBookFromFirestore(bookId: string): Promise<void> {
+  const db = getFirestoreDb();
+  if (!db) return;
+  try {
+    const bookRef = doc(db, 'books', bookId);
+    await deleteDoc(bookRef);
+  } catch (err) {
+    console.error(`[Firestore] Failed deleting book ${bookId} from cloud:`, err);
+  }
+}
+
 // Initialize books on startup
 loadBooks();
-console.log(`Loaded ${booksCache.length} books in library database.`);
+console.log(`Loaded ${booksCache.length} books in local cache. Connecting to Firestore...`);
+
+// Asynchronously sync cloud data
+syncAuthWithFirestore().catch(console.error);
+syncBooksWithFirestore().catch(console.error);
 
 function getTodayString(): string {
   const d = new Date();
@@ -209,7 +406,6 @@ app.get('/api/auth/status', (req: Request, res: Response) => {
   const allowedProfiles = authCache.allowedUsers.map((u) => ({
     id: u.id,
     name: u.name,
-    email: u.email,
     role: u.role,
   }));
 
@@ -233,7 +429,6 @@ app.get('/api/auth/status', (req: Request, res: Response) => {
     user: {
       id: user.id,
       name: user.name,
-      email: user.email,
       role: user.role,
     },
     allowedProfiles,
@@ -242,12 +437,12 @@ app.get('/api/auth/status', (req: Request, res: Response) => {
 
 // Login endpoint
 app.post('/api/auth/login', (req: Request, res: Response) => {
-  const { userId, email, pin, passcode, rememberMe } = req.body;
+  const { userId, pin, passcode, rememberMe } = req.body;
 
   let matchedUser: AllowedUser | undefined;
 
   // 1. Check family passcode
-  if (passcode && passcode.trim() === authCache.familyPasscode) {
+  if (passcode && verifyPin(passcode, authCache.familyPasscodeHash)) {
     matchedUser = userId
       ? authCache.allowedUsers.find((u) => u.id === userId)
       : authCache.allowedUsers.find((u) => u.id === 'dima') || authCache.allowedUsers[0];
@@ -257,24 +452,14 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   if (!matchedUser && pin) {
     if (userId) {
       const user = authCache.allowedUsers.find((u) => u.id === userId);
-      if (user && user.pin === pin.trim()) {
+      if (user && verifyPin(pin, user.pinHash)) {
         matchedUser = user;
       }
     } else {
-      const user = authCache.allowedUsers.find((u) => u.pin === pin.trim());
+      const user = authCache.allowedUsers.find((u) => verifyPin(pin, u.pinHash));
       if (user) {
         matchedUser = user;
       }
-    }
-  }
-
-  // 3. Check email + PIN
-  if (!matchedUser && email && pin) {
-    const user = authCache.allowedUsers.find(
-      (u) => u.email.toLowerCase() === email.trim().toLowerCase()
-    );
-    if (user && user.pin === pin.trim()) {
-      matchedUser = user;
     }
   }
 
@@ -297,7 +482,6 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     user: {
       id: matchedUser.id,
       name: matchedUser.name,
-      email: matchedUser.email,
       role: matchedUser.role,
     },
   });
@@ -319,14 +503,13 @@ app.get('/api/auth/allowed-users', requireAuth, (req: Request, res: Response) =>
   const users = authCache.allowedUsers.map((u) => ({
     id: u.id,
     name: u.name,
-    email: u.email,
     role: u.role,
     createdAt: u.createdAt,
-    hasPin: Boolean(u.pin),
+    hasPin: Boolean(u.pinHash),
   }));
   res.json({
     users,
-    familyPasscodeSet: Boolean(authCache.familyPasscode),
+    familyPasscodeSet: Boolean(authCache.familyPasscodeHash),
   });
 });
 
@@ -348,12 +531,12 @@ app.post('/api/auth/update-pin', requireAuth, (req: Request, res: Response) => {
 
   // Non-admins can only change their own PIN with correct oldPin
   if (targetId === currentUser.id && currentUser.role !== 'admin') {
-    if (targetUser.pin && targetUser.pin !== oldPin?.trim()) {
+    if (targetUser.pinHash && !verifyPin(oldPin || '', targetUser.pinHash)) {
       return res.status(401).json({ error: 'Existing PIN is incorrect.' });
     }
   }
 
-  targetUser.pin = newPin.trim();
+  targetUser.pinHash = hashPin(newPin.trim());
   saveAuthData();
 
   res.json({ success: true, message: `PIN updated for ${targetUser.name}.` });
@@ -366,21 +549,20 @@ app.post('/api/auth/add-user', requireAuth, (req: Request, res: Response) => {
     return res.status(403).json({ error: 'Only admins (Dima/Masha) can invite new users.' });
   }
 
-  const { name, email, pin, role } = req.body;
+  const { name, pin, role } = req.body;
   if (!name?.trim() || !pin?.trim()) {
     return res.status(400).json({ error: 'Name and initial PIN are required.' });
   }
 
   const id = name.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'user_' + Date.now();
-  if (authCache.allowedUsers.some((u) => u.id === id || (email && u.email === email))) {
-    return res.status(400).json({ error: 'A user with this name or email already exists.' });
+  if (authCache.allowedUsers.some((u) => u.id === id)) {
+    return res.status(400).json({ error: 'A user with this name already exists.' });
   }
 
   const newUser: AllowedUser = {
     id,
     name: name.trim(),
-    email: email?.trim() || `${id}@family.local`,
-    pin: pin.trim(),
+    pinHash: hashPin(pin.trim()),
     role: role === 'admin' ? 'admin' : 'member',
     createdAt: new Date().toISOString(),
   };
@@ -393,7 +575,6 @@ app.post('/api/auth/add-user', requireAuth, (req: Request, res: Response) => {
     user: {
       id: newUser.id,
       name: newUser.name,
-      email: newUser.email,
       role: newUser.role,
     },
   });
@@ -435,7 +616,7 @@ app.post('/api/auth/update-family-passcode', requireAuth, (req: Request, res: Re
     return res.status(400).json({ error: 'Family passcode must be at least 6 characters.' });
   }
 
-  authCache.familyPasscode = newPasscode.trim();
+  authCache.familyPasscodeHash = hashPin(newPasscode.trim());
   saveAuthData();
 
   res.json({ success: true, message: 'Family passcode updated successfully.' });
@@ -479,11 +660,22 @@ app.post('/api/books/quick-add', requireAuth, async (req: Request, res: Response
   booksCache.unshift(newBook);
   saveBooks();
 
+  try {
+    await persistBookToFirestore(newBook);
+  } catch (err) {
+    console.error(`[Firestore] Failed to persist new book ${newBook.id}:`, err);
+  }
+
   // Try fetching cover in background
-  tryFetchCover(newBook.title, newBook.author).then((coverUrl) => {
+  tryFetchCover(newBook.title, newBook.author).then(async (coverUrl) => {
     if (coverUrl) {
       newBook.coverUrl = coverUrl;
       saveBooks();
+      try {
+        await persistBookToFirestore(newBook);
+      } catch (err) {
+        console.error(`[Firestore] Failed to persist updated cover:`, err);
+      }
     }
   });
 
@@ -534,12 +726,23 @@ app.post('/api/books', requireAuth, async (req: Request, res: Response) => {
   booksCache.unshift(newBook);
   saveBooks();
 
+  try {
+    await persistBookToFirestore(newBook);
+  } catch (err) {
+    console.error(`[Firestore] Failed to persist new book ${newBook.id}:`, err);
+  }
+
   // If no cover, try to fetch in background
   if (!newBook.coverUrl) {
-    tryFetchCover(newBook.title, newBook.author, newBook.isbn).then((foundCover) => {
+    tryFetchCover(newBook.title, newBook.author, newBook.isbn).then(async (foundCover) => {
       if (foundCover) {
         newBook.coverUrl = foundCover;
         saveBooks();
+        try {
+          await persistBookToFirestore(newBook);
+        } catch (err) {
+          console.error(`[Firestore] Failed to persist updated cover:`, err);
+        }
       }
     });
   }
@@ -548,7 +751,7 @@ app.post('/api/books', requireAuth, async (req: Request, res: Response) => {
 });
 
 // Update book
-app.put('/api/books/:id', requireAuth, (req: Request, res: Response) => {
+app.put('/api/books/:id', requireAuth, async (req: Request, res: Response) => {
   const index = booksCache.findIndex((b) => b.id === req.params.id);
   if (index === -1) {
     return res.status(404).json({ error: 'Book not found' });
@@ -596,17 +799,28 @@ app.put('/api/books/:id', requireAuth, (req: Request, res: Response) => {
   booksCache[index] = updatedBook;
   saveBooks();
 
+  try {
+    await persistBookToFirestore(updatedBook);
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to persist updated book ${updatedBook.id}:`, err);
+  }
+
   res.json(updatedBook);
 });
 
 // Delete book
-app.delete('/api/books/:id', requireAuth, (req: Request, res: Response) => {
+app.delete('/api/books/:id', requireAuth, async (req: Request, res: Response) => {
   const initialLength = booksCache.length;
   booksCache = booksCache.filter((b) => b.id !== req.params.id);
   if (booksCache.length === initialLength) {
     return res.status(404).json({ error: 'Book not found' });
   }
   saveBooks();
+  try {
+    await deleteBookFromFirestore(req.params.id);
+  } catch (err) {
+    console.error(`[Firestore] Failed to delete book ${req.params.id}:`, err);
+  }
   res.json({ success: true, message: 'Book deleted' });
 });
 
@@ -923,12 +1137,27 @@ app.get('/api/lookup-isbn', async (req: Request, res: Response) => {
 });
 
 // Reset data endpoint (if user wants to revert to pristine initial list)
-app.post('/api/reset-data', requireAuth, (req: Request, res: Response) => {
+app.post('/api/reset-data', requireAuth, async (req: Request, res: Response) => {
   try {
     if (fs.existsSync(INITIAL_FILE)) {
       const raw = fs.readFileSync(INITIAL_FILE, 'utf8');
       booksCache = JSON.parse(raw);
       saveBooks();
+
+      const db = getFirestoreDb();
+      if (db) {
+        // Sync reset to Cloud Firestore
+        const BATCH_SIZE = 400;
+        for (let i = 0; i < booksCache.length; i += BATCH_SIZE) {
+          const chunk = booksCache.slice(i, i + BATCH_SIZE);
+          const batch = writeBatch(db);
+          for (const book of chunk) {
+            batch.set(doc(db, 'books', book.id), book);
+          }
+          await batch.commit();
+        }
+      }
+
       return res.json({ success: true, count: booksCache.length });
     }
   } catch (err: any) {

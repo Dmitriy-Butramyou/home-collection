@@ -21,8 +21,6 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   onClose,
   onBookScannedAndAdded,
 }) => {
-  if (!isOpen) return null;
-
   const [isScanning, setIsScanning] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [manualIsbn, setManualIsbn] = useState('');
@@ -97,6 +95,8 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   };
 
   useEffect(() => {
+    if (!isOpen) return;
+
     // Start scanner after container mounts
     const timer = setTimeout(() => {
       startScanner();
@@ -106,7 +106,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       clearTimeout(timer);
       stopScanner();
     };
-  }, []);
+  }, [isOpen]);
 
   const handleDetectedIsbn = async (rawIsbn: string) => {
     const cleanIsbn = rawIsbn.replace(/[^0-9X]/gi, '');
@@ -182,6 +182,8 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       setIsLoadingDetails(false);
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div

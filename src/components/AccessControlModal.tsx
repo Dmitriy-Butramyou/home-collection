@@ -11,6 +11,7 @@ import {
   LogOut,
   Users,
   Lock,
+  Cloud,
 } from 'lucide-react';
 
 interface AccessControlModalProps {
@@ -25,7 +26,6 @@ interface AccessControlModalProps {
 interface AllowedUserData {
   id: string;
   name: string;
-  email: string;
   role: 'admin' | 'member';
   createdAt: string;
 }
@@ -38,8 +38,6 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
   onLogout,
   onUserListChanged,
 }) => {
-  if (!isOpen) return null;
-
   const [activeTab, setActiveTab] = useState<'users' | 'change-pin' | 'add-user'>('users');
   const [users, setUsers] = useState<AllowedUserData[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -73,8 +71,10 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
   };
 
   useEffect(() => {
-    fetchAllowedUsers();
-  }, [authToken]);
+    if (isOpen) {
+      fetchAllowedUsers();
+    }
+  }, [isOpen, authToken]);
 
   const handleChangePin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,6 +169,8 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
       setStatusFeedback({ text: err.message, isError: true });
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div
@@ -443,10 +445,16 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
         </div>
 
         {/* Footer with Lock App / Logout */}
-        <div className="px-6 py-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/70 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs text-stone-500">
-            <Lock className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Library access is encrypted & protected</span>
+        <div className="px-6 py-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-1.5 text-xs text-stone-500">
+              <Lock className="w-3.5 h-3.5 text-emerald-600" />
+              <span>PINs encrypted with PBKDF2 & salt in database</span>
+            </div>
+            <div className="flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-400 font-medium">
+              <Cloud className="w-3.5 h-3.5 text-amber-600" />
+              <span>Synced with Firebase Firestore Cloud Database</span>
+            </div>
           </div>
 
           <button
@@ -456,7 +464,7 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
               onClose();
               onLogout();
             }}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/60 rounded-xl transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/60 rounded-xl transition-colors cursor-pointer border border-rose-200 dark:border-rose-900/50"
           >
             <LogOut className="w-4 h-4" />
             <span>Lock Library</span>

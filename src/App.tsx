@@ -19,8 +19,8 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [allowedProfiles, setAllowedProfiles] = useState<AuthUser[]>([
-    { id: 'dima', name: 'Dima', email: 'D.Butramyou@gmail.com', role: 'admin' },
-    { id: 'masha', name: 'Masha', email: 'masha@family.local', role: 'admin' },
+    { id: 'dima', name: 'Dima', role: 'admin' },
+    { id: 'masha', name: 'Masha', role: 'admin' },
   ]);
   const [isAccessControlOpen, setIsAccessControlOpen] = useState(false);
 
@@ -425,27 +425,31 @@ export default function App() {
       )}
 
       {/* Quick Add Modal */}
-      <QuickAddModal
-        isOpen={isQuickAddOpen}
-        onClose={() => setIsQuickAddOpen(false)}
-        onQuickAdd={handleQuickAdd}
-        onOpenFullAddWithBarcode={() => {
-          setIsQuickAddOpen(false);
-          setIsBarcodeOpen(true);
-        }}
-        availableLanguages={availableLanguages}
-        availableGenres={availableGenres}
-      />
+      {isQuickAddOpen && (
+        <QuickAddModal
+          isOpen={isQuickAddOpen}
+          onClose={() => setIsQuickAddOpen(false)}
+          onQuickAdd={handleQuickAdd}
+          onOpenFullAddWithBarcode={() => {
+            setIsQuickAddOpen(false);
+            setIsBarcodeOpen(true);
+          }}
+          availableLanguages={availableLanguages}
+          availableGenres={availableGenres}
+        />
+      )}
 
       {/* Barcode Scanner Modal */}
-      <BarcodeScannerModal
-        isOpen={isBarcodeOpen}
-        onClose={() => setIsBarcodeOpen(false)}
-        onBookScannedAndAdded={handleBookScannedAndAdded}
-      />
+      {isBarcodeOpen && (
+        <BarcodeScannerModal
+          isOpen={isBarcodeOpen}
+          onClose={() => setIsBarcodeOpen(false)}
+          onBookScannedAndAdded={handleBookScannedAndAdded}
+        />
+      )}
 
       {/* Access Control & Security Modal */}
-      {currentUser && (
+      {isAccessControlOpen && currentUser && (
         <AccessControlModal
           isOpen={isAccessControlOpen}
           onClose={() => setIsAccessControlOpen(false)}

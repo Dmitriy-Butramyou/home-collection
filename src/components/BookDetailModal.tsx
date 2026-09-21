@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Book, ReadingStatus } from '../types';
 import { BookCover } from './BookCover';
 import { SuggestiveInput } from './SuggestiveInput';
@@ -36,23 +36,38 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
   availableLanguages,
   availableGenres,
 }) => {
-  if (!book) return null;
-
-  const [title, setTitle] = useState(book.title);
-  const [author, setAuthor] = useState(book.author);
-  const [language, setLanguage] = useState(book.language || 'Russian');
-  const [genre, setGenre] = useState(book.genre || '');
-  const [coverUrl, setCoverUrl] = useState(book.coverUrl || '');
-  const [dimaStatus, setDimaStatus] = useState<ReadingStatus>(book.dimaStatus || 'Not Read');
-  const [mashaStatus, setMashaStatus] = useState<ReadingStatus>(book.mashaStatus || 'Not Read');
-  const [dimaDateFinished, setDimaDateFinished] = useState(book.dimaDateFinished || '');
-  const [mashaDateFinished, setMashaDateFinished] = useState(book.mashaDateFinished || '');
-  const [isbn, setIsbn] = useState(book.isbn || '');
-  const [notes, setNotes] = useState(book.notes || '');
+  const [title, setTitle] = useState(book?.title || '');
+  const [author, setAuthor] = useState(book?.author || '');
+  const [language, setLanguage] = useState(book?.language || 'Russian');
+  const [genre, setGenre] = useState(book?.genre || '');
+  const [coverUrl, setCoverUrl] = useState(book?.coverUrl || '');
+  const [dimaStatus, setDimaStatus] = useState<ReadingStatus>(book?.dimaStatus || 'Not Read');
+  const [mashaStatus, setMashaStatus] = useState<ReadingStatus>(book?.mashaStatus || 'Not Read');
+  const [dimaDateFinished, setDimaDateFinished] = useState(book?.dimaDateFinished || '');
+  const [mashaDateFinished, setMashaDateFinished] = useState(book?.mashaDateFinished || '');
+  const [isbn, setIsbn] = useState(book?.isbn || '');
+  const [notes, setNotes] = useState(book?.notes || '');
 
   const [isSearchingCover, setIsSearchingCover] = useState(false);
   const [searchMsg, setSearchMsg] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
+  useEffect(() => {
+    if (book) {
+      setTitle(book.title || '');
+      setAuthor(book.author || '');
+      setLanguage(book.language || 'Russian');
+      setGenre(book.genre || '');
+      setCoverUrl(book.coverUrl || '');
+      setDimaStatus(book.dimaStatus || 'Not Read');
+      setMashaStatus(book.mashaStatus || 'Not Read');
+      setDimaDateFinished(book.dimaDateFinished || '');
+      setMashaDateFinished(book.mashaDateFinished || '');
+      setIsbn(book.isbn || '');
+      setNotes(book.notes || '');
+      setShowDeleteConfirm(false);
+    }
+  }, [book]);
 
   const getToday = () => new Date().toISOString().split('T')[0];
 
@@ -124,7 +139,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
   };
 
   const handleSave = () => {
-    if (!title.trim() || !author.trim()) return;
+    if (!book || !title.trim() || !author.trim()) return;
     const finalLanguage = language.trim() ? language.trim() : 'Russian';
 
     onSave({
@@ -144,6 +159,8 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
     });
     onClose();
   };
+
+  if (!book) return null;
 
   return (
     <div
