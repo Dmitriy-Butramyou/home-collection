@@ -52,6 +52,21 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
 
   const [showFilterDrawer, setShowFilterDrawer] = useState(false);
 
+  // Statistics for top banner
+  const stats = useMemo(() => {
+    const totalBooks = books.length;
+    const dimaReading = books.filter((b) => b.dimaStatus === 'Reading Now').length;
+    const mashaReading = books.filter((b) => b.mashaStatus === 'Reading Now').length;
+    const readingNow = dimaReading + mashaReading;
+
+    return {
+      totalBooks,
+      readingNow,
+      dimaReading,
+      mashaReading,
+    };
+  }, [books]);
+
   // Filter & Sort Logic
   const filteredAndSortedBooks = useMemo(() => {
     let result = books.filter((book) => {
@@ -165,34 +180,38 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
   };
 
   return (
-    <div id="master-library-view" className="space-y-5 pb-24">
-      {/* Top Action & Search Bar */}
-      <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/90 dark:border-stone-800 p-4 shadow-sm space-y-3">
-        {/* Title and Quick Add Buttons */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div>
-            <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
-              <span>Master Library</span>
-              <span className="text-xs font-sans font-semibold px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 border border-stone-200 dark:border-stone-700">
-                {books.length} books
-              </span>
+    <div id="master-library-view" className="space-y-6 pb-24">
+      {/* 1. Header Banner styled matching Vinyl Records */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-stone-900 via-stone-900 to-amber-950/80 text-white p-6 sm:p-8 shadow-xl border border-stone-800">
+        {/* Background stylized circular graphic */}
+        <div className="absolute -right-16 -top-16 w-64 h-64 rounded-full border-8 border-stone-800/40 pointer-events-none opacity-40 flex items-center justify-center">
+          <div className="w-48 h-48 rounded-full border-4 border-stone-700/30 flex items-center justify-center">
+            <div className="w-24 h-24 rounded-full bg-amber-800/30" />
+          </div>
+        </div>
+
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-1.5">
+            <h1 className="font-editorial text-3xl sm:text-4xl font-black tracking-tight text-white">
+              Books
             </h1>
-            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-              Personal collection of physical books shared by Dima & Masha
+            <p className="text-sm text-stone-300 max-w-xl">
+              Family collection of physical books.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          {/* Quick Actions in Banner */}
+          <div className="flex items-center gap-2.5 flex-wrap">
             {onOpenSettings && (
               <button
                 type="button"
                 id="btn-library-export-csv"
                 onClick={() => onOpenSettings('export')}
-                className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-300 border border-stone-200 dark:border-stone-700 transition-colors shadow-2xs cursor-pointer active:scale-95"
-                title="Get current data from DB and export as CSV (Settings)"
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-800/90 hover:bg-stone-750 text-stone-200 text-xs font-bold border border-stone-700 transition-colors shadow-sm cursor-pointer active:scale-95"
+                title="Get current data from DB and export as CSV"
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                <span className="hidden sm:inline">Export CSV</span>
+                <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                <span>Export CSV</span>
               </button>
             )}
 
@@ -200,84 +219,117 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
               type="button"
               id="btn-scan-isbn-header"
               onClick={onOpenBarcodeScan}
-              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 border border-stone-200 dark:border-stone-700 transition-colors shadow-2xs cursor-pointer active:scale-95"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-800/90 hover:bg-stone-750 text-stone-200 text-xs font-bold border border-stone-700 transition-colors shadow-sm cursor-pointer active:scale-95"
               title="Scan physical book barcode with phone camera"
             >
-              <Barcode className="w-4 h-4" />
-              <span className="hidden sm:inline">Scan ISBN</span>
+              <Barcode className="w-4 h-4 text-amber-400" />
+              <span>Scan ISBN</span>
             </button>
 
             <button
               type="button"
               id="btn-quick-add-header"
               onClick={onOpenQuickAdd}
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-stone-900 hover:bg-stone-800 text-white dark:bg-amber-700 dark:hover:bg-amber-600 transition-colors shadow-sm cursor-pointer active:scale-95"
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-lg transition-transform active:scale-95 cursor-pointer"
               title="Quick Add: only Title and Author needed"
             >
               <Plus className="w-4 h-4" />
-              <span>Quick Add</span>
+              <span>Add Book</span>
             </button>
           </div>
         </div>
 
-        {/* High-Performance Search Bar */}
-        <div className="relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400" />
-          <input
-            id="library-search-input"
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by Book Title or Author..."
-            className="w-full pl-10 pr-9 py-2.5 text-sm bg-stone-50 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 rounded-xl text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-800 transition-all"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-700 rounded-md"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+        {/* 2 Metric Summary Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-6 pt-6 border-t border-stone-800/80">
+          {/* Collection Size */}
+          <div className="p-4 rounded-2xl bg-stone-950/60 backdrop-blur-md border border-stone-800/70">
+            <div className="flex items-center justify-between text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">
+              <span>Collection Size</span>
+              <Layers className="w-4 h-4 text-amber-500" />
+            </div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+              {stats.totalBooks} <span className="text-sm font-normal text-stone-400">Books</span>
+            </div>
+            <p className="text-[11px] text-stone-400 mt-1">
+              Total physical books cataloged
+            </p>
+          </div>
 
-        {/* Controls: Sorting, Grouping, View Mode, Filters */}
-        <div className="flex items-center justify-between gap-2 pt-1 flex-wrap text-xs">
-          {/* Grouping & Sorting Controls */}
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Sorting Dropdown (Primary Author Alphabetical) */}
-            <div className="flex items-center gap-1.5 bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-lg px-2.5 py-1.5">
-              <ArrowUpDown className="w-3.5 h-3.5 text-stone-500" />
-              <span className="text-stone-500 font-medium">Sort:</span>
-              <select
-                id="select-sort-by"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortByOption)}
-                className="bg-transparent text-stone-800 dark:text-stone-200 font-semibold focus:outline-none cursor-pointer"
+          {/* Currently Reading */}
+          <div className="p-4 rounded-2xl bg-stone-950/60 backdrop-blur-md border border-stone-800/70">
+            <div className="flex items-center justify-between text-xs font-semibold text-amber-400/90 uppercase tracking-wider mb-1">
+              <span>Currently Reading</span>
+              <BookOpen className="w-4 h-4 text-amber-400" />
+            </div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+              {stats.readingNow} <span className="text-sm font-normal text-stone-400">Active</span>
+            </div>
+            <p className="text-[11px] text-stone-400 mt-1">
+              {stats.dimaReading} Dima · {stats.mashaReading} Masha reading now
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Search, Filter, Sort Controls matching Vinyl view */}
+      <div className="bg-white dark:bg-stone-900 rounded-2xl p-4 shadow-sm border border-stone-200 dark:border-stone-800 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* Search Bar */}
+          <div className="relative flex-1">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400" />
+            <input
+              id="library-search-input"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by title or author..."
+              className="w-full pl-10 pr-9 py-2.5 text-sm bg-stone-50 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
               >
-                <option value="author_asc">Author (A-Z) - Primary</option>
-                <option value="author_desc">Author (Z-A)</option>
-                <option value="title_asc">Title (A-Z)</option>
-                <option value="title_desc">Title (Z-A)</option>
-                <option value="recent">Recently Added</option>
-              </select>
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Controls: Sorting, Grouping, Filter drawer, View mode, count badge */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-500 dark:text-stone-400">
+              <ArrowUpDown className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sort:</span>
             </div>
 
-            {/* Grouping Control (by Language or Genre) */}
-            <div className="flex items-center gap-1.5 bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-lg px-2.5 py-1.5">
+            <select
+              id="select-sort-by"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortByOption)}
+              className="px-3 py-2 text-xs font-bold rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-amber-500 outline-none cursor-pointer"
+            >
+              <option value="author_asc">Author (A → Z)</option>
+              <option value="author_desc">Author (Z → A)</option>
+              <option value="title_asc">Title (A → Z)</option>
+              <option value="title_desc">Title (Z → A)</option>
+              <option value="recent">Recently Added</option>
+            </select>
+
+            {/* Grouping Control */}
+            <div className="flex items-center gap-1.5 bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2.5 py-1.5 text-xs">
               <Layers className="w-3.5 h-3.5 text-stone-500" />
-              <span className="text-stone-500 font-medium">Group:</span>
+              <span className="text-stone-500 font-medium hidden sm:inline">Group:</span>
               <select
                 id="select-group-by"
                 value={groupBy}
                 onChange={(e) => setGroupBy(e.target.value as GroupByOption)}
-                className="bg-transparent text-stone-800 dark:text-stone-200 font-semibold focus:outline-none cursor-pointer"
+                className="bg-transparent text-stone-800 dark:text-stone-200 font-bold focus:outline-none cursor-pointer text-xs"
               >
                 <option value="none">None</option>
                 <option value="language">Language</option>
                 <option value="genre">Genre</option>
-                <option value="author">Author Letter</option>
+                <option value="author">Author</option>
               </select>
             </div>
 
@@ -286,10 +338,10 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
               type="button"
               id="btn-toggle-filters"
               onClick={() => setShowFilterDrawer(!showFilterDrawer)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-xl border font-bold transition-colors cursor-pointer ${
                 hasActiveFilters
                   ? 'bg-amber-100 dark:bg-amber-950/60 border-amber-300 text-amber-900 dark:text-amber-300'
-                  : 'bg-stone-50 dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-100'
+                  : 'bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-100'
               }`}
             >
               <Filter className="w-3.5 h-3.5" />
@@ -298,36 +350,41 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-600" />
               )}
             </button>
-          </div>
 
-          {/* View Mode Toggle: Grid vs List */}
-          <div className="flex items-center p-0.5 bg-stone-100 dark:bg-stone-800 rounded-lg border border-stone-200 dark:border-stone-700">
-            <button
-              type="button"
-              id="btn-view-grid"
-              onClick={() => setViewMode('grid')}
-              className={`p-1.5 rounded-md transition-colors ${
-                viewMode === 'grid'
-                  ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-2xs'
-                  : 'text-stone-500 hover:text-stone-800'
-              }`}
-              title="Gallery View"
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              id="btn-view-list"
-              onClick={() => setViewMode('list')}
-              className={`p-1.5 rounded-md transition-colors ${
-                viewMode === 'list'
-                  ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-2xs'
-                  : 'text-stone-500 hover:text-stone-800'
-              }`}
-              title="List View"
-            >
-              <List className="w-4 h-4" />
-            </button>
+            {/* View Mode Toggle: Grid vs List */}
+            <div className="flex items-center p-0.5 bg-stone-100 dark:bg-stone-800 rounded-xl border border-stone-200 dark:border-stone-700">
+              <button
+                type="button"
+                id="btn-view-grid"
+                onClick={() => setViewMode('grid')}
+                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  viewMode === 'grid'
+                    ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-2xs'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+                title="Gallery View"
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                id="btn-view-list"
+                onClick={() => setViewMode('list')}
+                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-2xs'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+                title="List View"
+              >
+                <List className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Total Matching Count Pill */}
+            <span className="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400">
+              {filteredAndSortedBooks.length}
+            </span>
           </div>
         </div>
 

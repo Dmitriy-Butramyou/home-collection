@@ -45,12 +45,32 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["familyPasscode"]
+    },
+    "Vinyl": {
+      "title": "Vinyl",
+      "description": "Represents a physical vinyl record in the shared collection",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "artist": { "type": "string" },
+        "title": { "type": "string" },
+        "price": { "type": "number" },
+        "coverUrl": { "type": "string" },
+        "dateAdded": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "artist", "title", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/books/{bookId}": {
       "schema": { "$ref": "#/entities/Book" },
       "description": "Collection of all books in the private home library"
+    },
+    "/vinyls/{vinylId}": {
+      "schema": { "$ref": "#/entities/Vinyl" },
+      "description": "Collection of all vinyl records in the shared collection"
     },
     "/allowedUsers/{userId}": {
       "schema": { "$ref": "#/entities/AllowedUser" },

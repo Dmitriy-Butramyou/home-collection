@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Book, ReadingStatus, AuthUser } from './types';
+import { Book, ReadingStatus, AuthUser, Vinyl } from './types';
 import { Navbar } from './components/Navbar';
 import { MasterLibrary } from './components/MasterLibrary';
 import { UserDashboard } from './components/UserDashboard';
@@ -8,6 +8,9 @@ import { QuickAddModal } from './components/QuickAddModal';
 import { BarcodeScannerModal } from './components/BarcodeScannerModal';
 import { AuthGate } from './components/AuthGate';
 import { AccessControlModal } from './components/AccessControlModal';
+import { VinylGallery } from './components/VinylGallery';
+import { VinylDetailModal } from './components/VinylDetailModal';
+import { AddVinylModal } from './components/AddVinylModal';
 import { CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 
 const TOKEN_KEY = 'home_library_auth_token';
@@ -32,7 +35,13 @@ export default function App() {
   // Books and navigation state - fetched directly from database
   const [books, setBooks] = useState<Book[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [currentTab, setCurrentTab] = useState<'library' | 'dima' | 'masha'>('library');
+  const [currentTab, setCurrentTab] = useState<'library' | 'dima' | 'masha' | 'vinyls'>('library');
+
+  // Vinyl collection state
+  const [vinyls, setVinyls] = useState<Vinyl[]>([]);
+  const [isVinylLoading, setIsVinylLoading] = useState(true);
+  const [selectedVinyl, setSelectedVinyl] = useState<Vinyl | null>(null);
+  const [isAddVinylOpen, setIsAddVinylOpen] = useState(false);
 
   // Modals
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
@@ -121,14 +130,36 @@ export default function App() {
     }
   }, [authFetch, authToken]);
 
+  // Fetch all vinyls directly from shared server database (requires auth)
+  const fetchVinyls = useCallback(async () => {
+    if (!authToken) return;
+    try {
+      const res = await authFetch('/api/vinyls');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          setVinyls(data);
+        }
+      }
+    } catch (err) {
+      console.warn('Could not fetch vinyls from server:', err);
+    } finally {
+      setIsVinylLoading(false);
+    }
+  }, [authFetch, authToken]);
+
   useEffect(() => {
     if (authToken && currentUser) {
       fetchBooks();
-      // Auto-refresh every 8 seconds for real-time sync across Dima & Masha's devices
-      const interval = setInterval(fetchBooks, 8000);
+      fetchVinyls();
+      // Auto-refresh every 8 seconds for real-time sync across devices
+      const interval = setInterval(() => {
+        fetchBooks();
+        fetchVinyls();
+      }, 8000);
       return () => clearInterval(interval);
     }
-  }, [authToken, currentUser, fetchBooks]);
+  }, [authToken, currentUser, fetchBooks, fetchVinyls]);
 
   // Login handler
   const handleLoginSuccess = (token: string, user: AuthUser) => {
@@ -257,8 +288,14 @@ export default function App() {
     }
   };
 
-  // Quick Add (Title + Author mandatory)
-  const handleQuickAdd = async (title: string, author: string, genre?: string, language?: string) => {
+  // Quick Add (Title + Author mandatory, coverUrl optional)
+  const handleQuickAdd = async (
+    title: string,
+    author: string,
+    genre?: string,
+    language?: string,
+    coverUrl?: string
+  ) => {
     try {
       const res = await authFetch('/api/books/quick-add', {
         method: 'POST',
@@ -268,6 +305,7 @@ export default function App() {
           author,
           genre,
           language: language || 'Russian',
+          coverUrl: coverUrl || undefined,
         }),
       });
 
@@ -287,6 +325,7 @@ export default function App() {
         author,
         language: language || 'Russian',
         genre: genre || '',
+        coverUrl: coverUrl || undefined,
         dimaStatus: 'Not Read',
         mashaStatus: 'Not Read',
         createdAt: new Date().toISOString(),
@@ -325,6 +364,69 @@ export default function App() {
       }
     } catch (err) {
       console.error('Barcode add error:', err);
+    }
+  };
+
+  // Vinyl Collection CRUD Handlers
+  const handleAddVinyl = async (vinylData: {
+    artist: string;
+    title: string;
+    price?: number | null;
+    coverUrl?: string;
+    dateAdded?: string;
+  }) => {
+    try {
+      const res = await authFetch('/api/vinyls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(vinylData),
+      });
+
+      if (res.ok) {
+        const created = await res.json();
+        setVinyls((prev) => [created, ...prev]);
+        showToast(`Added "${created.title}" by ${created.artist}!`);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Failed to add vinyl record.', 'info');
+      }
+    } catch (err) {
+      console.error('Add vinyl error:', err);
+    }
+  };
+
+  const handleSaveVinyl = async (id: string, updates: Partial<Vinyl>) => {
+    try {
+      const res = await authFetch(`/api/vinyls/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates),
+      });
+
+      if (res.ok) {
+        const updated = await res.json();
+        setVinyls((prev) => prev.map((v) => (v.id === id ? updated : v)));
+        setSelectedVinyl(updated);
+        showToast(`Updated "${updated.title}"!`);
+      }
+    } catch (err) {
+      console.error('Update vinyl error:', err);
+    }
+  };
+
+  const handleDeleteVinyl = async (id: string) => {
+    try {
+      const res = await authFetch(`/api/vinyls/${id}`, {
+        method: 'DELETE',
+      });
+
+      if (res.ok) {
+        setVinyls((prev) => prev.filter((v) => v.id !== id));
+        setSelectedVinyl(null);
+        showToast('Record deleted from collection.');
+      }
+    } catch (err) {
+      console.error('Delete vinyl error:', err);
     }
   };
 
@@ -374,13 +476,20 @@ export default function App() {
       <Navbar
         currentTab={currentTab}
         onChangeTab={setCurrentTab}
-        onOpenQuickAdd={() => setIsQuickAddOpen(true)}
+        onOpenQuickAdd={() => {
+          if (currentTab === 'vinyls') {
+            setIsAddVinylOpen(true);
+          } else {
+            setIsQuickAddOpen(true);
+          }
+        }}
         onOpenBarcodeScan={() => setIsBarcodeOpen(true)}
         onOpenAccessSettings={() => handleOpenSettings('users')}
         currentUser={currentUser}
         dimaReadingCount={dimaReadingCount}
         mashaReadingCount={mashaReadingCount}
         totalBooks={books.length}
+        totalVinyls={vinyls.length}
       />
 
       {/* Main Container */}
@@ -416,6 +525,17 @@ export default function App() {
             books={books}
             onSelectBook={(b) => setSelectedBook(b)}
             onUpdateStatus={handleUpdateStatus}
+          />
+        )}
+
+        {/* Vinyl Collection Shared View */}
+        {currentTab === 'vinyls' && (
+          <VinylGallery
+            vinyls={vinyls}
+            isLoading={isVinylLoading}
+            onSelectVinyl={(v) => setSelectedVinyl(v)}
+            onOpenAddModal={() => setIsAddVinylOpen(true)}
+            authToken={authToken}
           />
         )}
       </main>
@@ -461,6 +581,27 @@ export default function App() {
           isOpen={isBarcodeOpen}
           onClose={() => setIsBarcodeOpen(false)}
           onBookScannedAndAdded={handleBookScannedAndAdded}
+        />
+      )}
+
+      {/* Vinyl Detail Modal */}
+      {selectedVinyl && (
+        <VinylDetailModal
+          vinyl={selectedVinyl}
+          onClose={() => setSelectedVinyl(null)}
+          onSave={handleSaveVinyl}
+          onDelete={handleDeleteVinyl}
+          authToken={authToken}
+        />
+      )}
+
+      {/* Add Vinyl Modal */}
+      {isAddVinylOpen && (
+        <AddVinylModal
+          isOpen={isAddVinylOpen}
+          onClose={() => setIsAddVinylOpen(false)}
+          onAddVinyl={handleAddVinyl}
+          authToken={authToken}
         />
       )}
 

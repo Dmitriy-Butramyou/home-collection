@@ -13,6 +13,16 @@ import {
   getDocs,
   writeBatch,
 } from './src/lib/firebaseServer';
+import {
+  syncVinylsWithFirestore,
+  getAllVinyls,
+  getVinylById,
+  addVinyl,
+  updateVinyl,
+  deleteVinyl,
+  findAlbumCover,
+  exportVinylsCsv,
+} from './src/lib/vinylServer';
 
 const app = express();
 const PORT = 3000;
@@ -337,6 +347,7 @@ console.log(`Loaded ${booksCache.length} books in local cache. Connecting to Fir
 // Asynchronously sync cloud data
 syncAuthWithFirestore().catch(console.error);
 syncBooksWithFirestore().catch(console.error);
+syncVinylsWithFirestore().catch(console.error);
 
 function getTodayString(): string {
   const d = new Date();
@@ -747,9 +758,9 @@ app.get('/api/books/:id', requireAuth, async (req: Request, res: Response) => {
   res.json(book);
 });
 
-// Quick Add (only title & author required)
+// Quick Add (only title & author required, coverUrl optional)
 app.post('/api/books/quick-add', requireAuth, async (req: Request, res: Response) => {
-  const { title, author } = req.body;
+  const { title, author, genre, language, coverUrl } = req.body;
   if (!title?.trim() || !author?.trim()) {
     return res.status(400).json({ error: 'Title and Author are mandatory.' });
   }
@@ -758,8 +769,9 @@ app.post('/api/books/quick-add', requireAuth, async (req: Request, res: Response
     id: 'book_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
     title: title.trim(),
     author: author.trim(),
-    language: 'Russian', // Default rule
-    genre: '',
+    language: language?.trim() || 'Russian', // Default rule
+    genre: genre?.trim() || '',
+    coverUrl: coverUrl?.trim() || undefined,
     dimaStatus: 'Not Read',
     mashaStatus: 'Not Read',
     createdAt: new Date().toISOString(),
@@ -775,18 +787,20 @@ app.post('/api/books/quick-add', requireAuth, async (req: Request, res: Response
     console.error(`[Firestore] Failed to persist new book ${newBook.id}:`, err);
   }
 
-  // Try fetching cover in background
-  tryFetchCover(newBook.title, newBook.author).then(async (coverUrl) => {
-    if (coverUrl) {
-      newBook.coverUrl = coverUrl;
-      saveBooks();
-      try {
-        await persistBookToFirestore(newBook);
-      } catch (err) {
-        console.error(`[Firestore] Failed to persist updated cover:`, err);
+  // Try fetching cover in background if not already provided
+  if (!newBook.coverUrl) {
+    tryFetchCover(newBook.title, newBook.author).then(async (fetchedUrl) => {
+      if (fetchedUrl) {
+        newBook.coverUrl = fetchedUrl;
+        saveBooks();
+        try {
+          await persistBookToFirestore(newBook);
+        } catch (err) {
+          console.error(`[Firestore] Failed to persist updated cover:`, err);
+        }
       }
-    }
-  });
+    });
+  }
 
   res.status(201).json(newBook);
 });
@@ -1274,6 +1288,153 @@ app.get('/api/stats', requireAuth, (req: Request, res: Response) => {
     languages,
     genres,
   });
+});
+
+// ================= VINYL COLLECTION API ROUTES =================
+
+// Get all vinyl records directly from Firestore DB
+app.get('/api/vinyls', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const list = await getAllVinyls();
+    res.json(list);
+  } catch (err: any) {
+    console.error('Error fetching vinyls:', err);
+    res.status(500).json({ error: 'Failed to fetch vinyl collection: ' + err.message });
+  }
+});
+
+// Get vinyl collection statistics (total count, investment sum, avg price)
+app.get('/api/vinyls/stats', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const list = await getAllVinyls();
+    const totalCount = list.length;
+    const totalInvestment = list.reduce((sum, v) => sum + (Number(v.price) || 0), 0);
+    const pricedCount = list.filter((v) => v.price !== null && v.price !== undefined).length;
+    const averagePrice = pricedCount > 0 ? totalInvestment / pricedCount : 0;
+
+    res.json({
+      totalCount,
+      totalInvestment,
+      pricedCount,
+      averagePrice,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Export Vinyl Collection as CSV
+app.get('/api/vinyls/export-csv', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const { csv, count, totalSpent } = await exportVinylsCsv();
+    const today = new Date().toISOString().split('T')[0];
+    const filename = `vinyl_collection_${today}.csv`;
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('X-Vinyls-Count', String(count));
+    res.setHeader('X-Total-Spent', totalSpent.toFixed(2));
+    res.status(200).send(csv);
+  } catch (err: any) {
+    console.error('Error exporting vinyl CSV:', err);
+    res.status(500).json({ error: 'Failed to export vinyls: ' + err.message });
+  }
+});
+
+// Get single vinyl record
+app.get('/api/vinyls/:id', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const item = await getVinylById(req.params.id);
+    if (!item) {
+      return res.status(404).json({ error: 'Vinyl record not found' });
+    }
+    res.json(item);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Search album cover art via music metadata API (iTunes + MusicBrainz)
+app.post('/api/vinyls/lookup-cover', requireAuth, async (req: Request, res: Response) => {
+  const { artist = '', title = '' } = req.body || {};
+  if (!artist && !title) {
+    return res.status(400).json({ error: 'Artist and Album Title are required to search artwork.' });
+  }
+  try {
+    const coverUrl = await findAlbumCover(String(artist), String(title));
+    res.json({ coverUrl });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Add new vinyl record
+app.post('/api/vinyls', requireAuth, async (req: Request, res: Response) => {
+  const { artist, title, price, coverUrl, dateAdded } = req.body || {};
+
+  if (!artist?.trim() || !title?.trim()) {
+    return res.status(400).json({ error: 'Artist and Album Title are mandatory.' });
+  }
+
+  try {
+    const parsedPrice =
+      price !== undefined && price !== null && price !== ''
+        ? Number(String(price).replace(',', '.'))
+        : null;
+
+    const created = await addVinyl({
+      artist: artist.trim(),
+      title: title.trim(),
+      price: isNaN(parsedPrice as number) ? null : parsedPrice,
+      coverUrl: coverUrl?.trim() || '',
+      dateAdded: dateAdded?.trim() || undefined,
+    });
+
+    res.status(201).json(created);
+  } catch (err: any) {
+    console.error('Error creating vinyl:', err);
+    res.status(500).json({ error: 'Failed to create vinyl: ' + err.message });
+  }
+});
+
+// Update vinyl record
+app.put('/api/vinyls/:id', requireAuth, async (req: Request, res: Response) => {
+  const { artist, title, price, coverUrl, dateAdded } = req.body || {};
+
+  try {
+    const updates: any = {};
+    if (artist !== undefined) updates.artist = String(artist).trim();
+    if (title !== undefined) updates.title = String(title).trim();
+    if (coverUrl !== undefined) updates.coverUrl = String(coverUrl).trim();
+    if (dateAdded !== undefined) updates.dateAdded = String(dateAdded).trim();
+    if (price !== undefined) {
+      if (price === null || price === '') {
+        updates.price = null;
+      } else {
+        const num = Number(String(price).replace(',', '.'));
+        updates.price = isNaN(num) ? null : num;
+      }
+    }
+
+    const updated = await updateVinyl(req.params.id, updates);
+    if (!updated) {
+      return res.status(404).json({ error: 'Vinyl record not found' });
+    }
+    res.json(updated);
+  } catch (err: any) {
+    console.error(`Error updating vinyl ${req.params.id}:`, err);
+    res.status(500).json({ error: 'Failed to update vinyl: ' + err.message });
+  }
+});
+
+// Delete vinyl record
+app.delete('/api/vinyls/:id', requireAuth, async (req: Request, res: Response) => {
+  try {
+    await deleteVinyl(req.params.id);
+    res.json({ success: true, message: 'Vinyl record deleted.' });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Failed to delete vinyl: ' + err.message });
+  }
 });
 
 // ================= VITE OR STATIC SERVING =================

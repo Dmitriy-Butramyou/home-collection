@@ -28,3 +28,16 @@ export interface AuthUser {
   name: string;
   role: 'admin' | 'member';
 }
+
+export interface Vinyl {
+  id: string;
+  artist: string;
+  title: string;
+  price?: number | null;
+  coverUrl?: string;
+  dateAdded: string; // ISO date string
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type VinylSortOption = 'artist_asc' | 'artist_desc' | 'title_asc' | 'price_desc' | 'price_asc' | 'recent';

@@ -1,0 +1,552 @@
+[
+  {
+    "updatedAt": "2026-09-26T10:14:35.385Z",
+    "title": "The Greatest Hits",
+    "price": 30.49,
+    "dateAdded": "2026-08-02",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "artist": "3 Doors Down",
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/0b/c1/03/0bc10342-a863-560f-15ef-0348f49d23e6/12UMGIM57106.rgb.jpg/600x600bb.jpg",
+    "id": "vinyl_1_86chw"
+  },
+  {
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/b3/59/d0/b359d085-aa84-aae8-d03c-5305d0bb0111/16UMGIM34076.rgb.jpg/600x600bb.jpg",
+    "artist": "30 Seconds To Mars",
+    "updatedAt": "2026-09-26T10:14:35.893Z",
+    "id": "vinyl_2_ck158",
+    "title": "This is War",
+    "dateAdded": "2026-08-03",
+    "price": 30.49
+  },
+  {
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "dateAdded": "2026-08-06",
+    "id": "vinyl_5_8gewr",
+    "artist": "Владимир Высоцкий",
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/e9/53/23/e95323a8-7b5b-9232-dfc6-68b28abc6130/197077273489_cover.jpg/600x600bb.jpg",
+    "title": "Болгария",
+    "price": 15,
+    "updatedAt": "2026-09-26T10:14:37.938Z"
+  },
+  {
+    "artist": "Владимир Высоцкий",
+    "updatedAt": "2026-09-26T10:14:36.320Z",
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/1f/7f/40/1f7f402b-a1cd-6794-d3a4-d62645f3587e/artwork.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-04",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "price": 45.69,
+    "title": "Охота на волков",
+    "id": "vinyl_3_igiqx"
+  },
+  {
+    "id": "vinyl_6_oyxgc",
+    "artist": "Владимир Высоцкий",
+    "title": "Робин Гуд",
+    "price": 121.16,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/40/0b/c1/400bc198-db9b-b382-5083-ca9772e5d14e/cover.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-07",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:38.745Z"
+  },
+  {
+    "dateAdded": "2026-08-05",
+    "artist": "Владимир Высоцкий",
+    "updatedAt": "2026-09-26T10:14:37.143Z",
+    "id": "vinyl_4_amfvq",
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music7/v4/a9/8d/6d/a98d6dd0-7cbc-41ec-f3e5-3157c14d8e35/724356694453.jpg/600x600bb.jpg",
+    "title": "Von der Erde",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "price": 16
+  },
+  {
+    "id": "vinyl_7_eksuw",
+    "artist": "Amy Winehouse",
+    "title": "Back to black",
+    "price": 39.99,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/cf/3f/09/cf3f0994-980d-d8ed-088d-ae89af256b73/15UMGIM24224.rgb.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-08",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:39.137Z"
+  },
+  {
+    "id": "vinyl_8_txmje",
+    "artist": "Architects",
+    "title": "The sky, the earth & all between",
+    "price": 26.99,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music123/v4/86/43/a2/8643a2f0-4e2e-8ddc-0fb4-74707ef6eff1/193483308999.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-09",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:39.525Z"
+  },
+  {
+    "id": "vinyl_9_uvrzs",
+    "artist": "Arctic Monkeys",
+    "title": "AM",
+    "price": 19.59,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/69/9c/b5/699cb5d6-115c-ff73-9d26-e57ea4350d72/887828031795.png/600x600bb.jpg",
+    "dateAdded": "2026-08-10",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:39.919Z"
+  },
+  {
+    "id": "vinyl_10_5k6xg",
+    "artist": "Avril Lavigne",
+    "title": "Greatest hits",
+    "price": 37.99,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/4f/7d/77/4f7d77f2-75e9-aa02-0054-35fb0432b9e7/192641071522_Cover.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-11",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:40.382Z"
+  },
+  {
+    "id": "vinyl_11_7dcm0",
+    "artist": "Bad Omens",
+    "title": "Concrete Jungle",
+    "price": 31.99,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music20/v4/f3/ee/10/f3ee1081-95d8-0f77-37c2-d3d19a68c23b/801097100334.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-12",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:40.980Z"
+  },
+  {
+    "id": "vinyl_13_fvx6i",
+    "artist": "Billie Eilish",
+    "title": "Don't smile at me",
+    "price": 23.99,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/02/1d/30/021d3036-5503-3ed3-df00-882f2833a6ae/17UM1IM17026.rgb.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-14",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:41.801Z"
+  },
+  {
+    "id": "vinyl_12_sql4n",
+    "artist": "Billie Eilish",
+    "title": "When we all fall asleep, where do we go?",
+    "price": 29.99,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/1a/37/d1/1a37d1b1-8508-54f2-f541-bf4e437dda76/19UMGIM05028.rgb.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-13",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:41.441Z"
+  },
+  {
+    "id": "vinyl_14_jdmcz",
+    "artist": "Bon Jovi",
+    "title": "Greatest hits",
+    "price": 35.99,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/3c/96/b3/3c96b3cb-59c0-9641-cfad-a33346ab87f9/24UMGIM83177.rgb.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-15",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:42.200Z"
+  },
+  {
+    "id": "vinyl_15_fghiq",
+    "artist": "Dead By Sunrise",
+    "title": "Out Of Ashes",
+    "price": 49.49,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music/af/2b/a8/mzi.ujrhiuxg.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-16",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:42.622Z"
+  },
+  {
+    "id": "vinyl_16_ous1e",
+    "artist": "Dead Sara",
+    "title": "Ain't it tragic",
+    "price": 35.49,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/3a/d1/c1/3ad1c1b6-4a62-85d4-9a25-d0f1f5668cf8/859725030058_cover.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-17",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:43.050Z"
+  },
+  {
+    "id": "vinyl_17_38a1x",
+    "artist": "Dua Lipa",
+    "title": "Future Nostalgia - The Moonlight Edition",
+    "price": 29.49,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/e9/c5/a8/e9c5a8a0-d698-137b-2e85-cf3a8d9548f8/190295303372.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-18",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:43.515Z"
+  },
+  {
+    "id": "vinyl_18_3w9os",
+    "artist": "Eminem",
+    "title": "Curtain call 1",
+    "price": 37.98,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music/d4/9f/1a/mzi.xzifzetl.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-19",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:43.951Z"
+  },
+  {
+    "id": "vinyl_19_dr7v5",
+    "artist": "Evanescence",
+    "title": "Fallen",
+    "price": 29.99,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/10/4c/21/104c21e6-9ef0-4d3a-d1bd-d47167f121e5/00601501406300.rgb.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-20",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:44.351Z"
+  },
+  {
+    "id": "vinyl_20_fc62q",
+    "artist": "Foo Fighters",
+    "title": "But Here We Are",
+    "price": 19,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/50/41/c9/5041c992-e078-77c1-442a-ff896abd59db/196871063197.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-21",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:44.775Z"
+  },
+  {
+    "id": "vinyl_21_i94e8",
+    "artist": "Green Day",
+    "title": "American idiot",
+    "price": null,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/6c/e2/d0/6ce2d0d8-39a1-4691-1496-1de687b7f9a1/mzi.gtvcisvd.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-22",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:45.426Z"
+  },
+  {
+    "id": "vinyl_22_8dovr",
+    "artist": "Green Day",
+    "title": "Saviors",
+    "price": 18.59,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music123/v4/76/d9/51/76d951db-1ae7-7501-0a72-1ad0f145f135/859717782880_01_img001.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-23",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:46.006Z"
+  },
+  {
+    "id": "vinyl_23_14xwd",
+    "artist": "Halsey",
+    "title": "The great impersonator",
+    "price": 29.99,
+    "coverUrl": "https://coverartarchive.org/release/9f5ffe04-94ca-4bb6-8b64-a6493bc0de62/front-500",
+    "dateAdded": "2026-08-24",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:48.377Z"
+  },
+  {
+    "id": "vinyl_24_wwgvx",
+    "artist": "Hurts",
+    "title": "Faith",
+    "price": 20,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/03/91/4a/03914aa4-ea65-3c33-776b-6518af9a4827/195081818863.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-25",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:48.765Z"
+  },
+  {
+    "id": "vinyl_25_p5xfv",
+    "artist": "Imagine Dragons",
+    "title": "Mercury. Act I",
+    "price": 20,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/2d/54/70/2d5470e7-ab60-f062-7ac8-e950e9726cba/22UMGIM37171.rgb.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-26",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:49.165Z"
+  },
+  {
+    "id": "vinyl_26_o8vww",
+    "artist": "Imagine Dragons",
+    "title": "Night Visions",
+    "price": 23.99,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/1f/fa/09/1ffa092f-f52f-4a66-7d10-4cc5982dc747/12UMGIM46901.rgb.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-27",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:49.585Z"
+  },
+  {
+    "id": "vinyl_27_y1ft1",
+    "artist": "Leap",
+    "title": "Entropy",
+    "price": 34.34,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/93/37/44/933744b8-5a4d-61ce-1dc5-68ed4fda2d20/0045778817702.png/600x600bb.jpg",
+    "dateAdded": "2026-08-28",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:49.990Z"
+  },
+  {
+    "id": "vinyl_28_vfdyv",
+    "artist": "Limp Bizkit",
+    "title": "Chocolate Starfish And The Hot Dog Flavored Water",
+    "price": 43.49,
+    "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/b8/5c/12/b85c124b-2da7-802a-4447-dfa1e50147b6/15UMGIM64609.rgb.jpg/600x600bb.jpg",
+    "dateAdded": "2026-08-29",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "updatedAt": "2026-09-26T10:14:50.447Z"
+  },
+  {
+    "dateAdded": "2026-08-31",
+    "id": "vinyl_30_mhe5v",
+    "title": "From Zero (Deluxe edition)",
+    "price": 38.99,
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "artist": "Linkin Park",
+    "coverUrl": "",
+    "createdAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "artist": "Linkin Park",
+    "coverUrl": "",
+    "dateAdded": "2026-09-01",
+    "title": "Hybrid theory",
+    "price": 19.99,
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "id": "vinyl_31_xzs1t"
+  },
+  {
+    "title": "Living Things",
+    "price": 26.99,
+    "dateAdded": "2026-09-03",
+    "artist": "Linkin Park",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "coverUrl": "",
+    "id": "vinyl_33_px6hw",
+    "createdAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "title": "Meteora",
+    "id": "vinyl_29_j91yz",
+    "price": 31.99,
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "dateAdded": "2026-08-30",
+    "coverUrl": "",
+    "artist": "Linkin Park",
+    "updatedAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "price": 25.99,
+    "dateAdded": "2026-09-02",
+    "title": "Minutes to midnight",
+    "id": "vinyl_32_0iua8",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "artist": "Linkin Park",
+    "coverUrl": "",
+    "createdAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "artist": "Måneskin",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "id": "vinyl_35_0y6w6",
+    "dateAdded": "2026-09-05",
+    "title": "Il ballo della vita",
+    "price": 22.39,
+    "coverUrl": "",
+    "updatedAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "title": "Rush",
+    "dateAdded": "2026-09-06",
+    "price": 23.5,
+    "id": "vinyl_36_qwrqa",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "artist": "Måneskin",
+    "coverUrl": "",
+    "createdAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "artist": "Måneskin",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "dateAdded": "2026-09-04",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "title": "Teatro d'ira. Vol. 1",
+    "price": 27.99,
+    "coverUrl": "",
+    "id": "vinyl_34_q8p03"
+  },
+  {
+    "title": "Post Traumatic",
+    "price": 30.49,
+    "id": "vinyl_37_6gpx3",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "dateAdded": "2026-09-07",
+    "coverUrl": "",
+    "artist": "Mike Shinoda",
+    "updatedAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "dateAdded": "2026-09-08",
+    "artist": "Muse",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "coverUrl": "",
+    "price": 19.79,
+    "title": "Black holes and revelations",
+    "id": "vinyl_38_7amrm",
+    "createdAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "artist": "NF",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "title": "Clouds",
+    "price": 27.99,
+    "coverUrl": "",
+    "dateAdded": "2026-09-09",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "id": "vinyl_39_ve7pm"
+  },
+  {
+    "title": "The Best of Nickelback Vol. 1",
+    "price": 46.99,
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "id": "vinyl_40_c9edj",
+    "coverUrl": "",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "dateAdded": "2026-09-10",
+    "artist": "Nickelback"
+  },
+  {
+    "artist": "Nirvana",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "dateAdded": "2026-09-11",
+    "id": "vinyl_41_9btj1",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "title": "Best",
+    "price": 27.99,
+    "coverUrl": ""
+  },
+  {
+    "artist": "OneRepublic",
+    "price": 24.99,
+    "title": "The collection",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "coverUrl": "",
+    "dateAdded": "2026-09-12",
+    "id": "vinyl_42_spa7c",
+    "updatedAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "id": "vinyl_44_i45x2",
+    "dateAdded": "2026-09-14",
+    "artist": "Papa Roach",
+    "coverUrl": "",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "title": "Ego Trip",
+    "price": 15.9
+  },
+  {
+    "coverUrl": "",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "artist": "Papa Roach",
+    "title": "The best of",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "price": 31.99,
+    "id": "vinyl_43_l0zu5",
+    "dateAdded": "2026-09-13"
+  },
+  {
+    "id": "vinyl_45_teo2f",
+    "artist": "System of a Down",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "coverUrl": "",
+    "dateAdded": "2026-09-15",
+    "price": 22.39,
+    "title": "Toxicity",
+    "updatedAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "artist": "Twenty One Pilots",
+    "coverUrl": "",
+    "id": "vinyl_47_e5wxc",
+    "dateAdded": "2026-09-17",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "title": "Breach",
+    "price": 28.99
+  },
+  {
+    "id": "vinyl_46_cgarp",
+    "artist": "Twenty One Pilots",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "coverUrl": "",
+    "dateAdded": "2026-09-16",
+    "title": "Trench",
+    "price": 26.99,
+    "updatedAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "price": 42,
+    "title": "Arcane League Of Legends Season 2",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "artist": "Various Artists",
+    "id": "vinyl_48_e34a5",
+    "dateAdded": "2026-09-18",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "coverUrl": ""
+  },
+  {
+    "artist": "Various Artists",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "id": "vinyl_49_4z2dr",
+    "dateAdded": "2026-09-19",
+    "coverUrl": "",
+    "title": "Arcane Season 1",
+    "price": 32.99,
+    "updatedAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "artist": "Various Artists",
+    "id": "vinyl_51_qw5jj",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "dateAdded": "2026-09-21",
+    "coverUrl": "",
+    "title": "Best of Italo hits",
+    "price": 14.99,
+    "updatedAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "id": "vinyl_50_99scp",
+    "coverUrl": "",
+    "title": "Birds of prey",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "price": 27.99,
+    "dateAdded": "2026-09-20",
+    "artist": "Various Artists",
+    "createdAt": "2026-09-26T10:14:34.811Z"
+  },
+  {
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "coverUrl": "",
+    "dateAdded": "2026-09-24",
+    "artist": "Within Temptation",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "price": 17.99,
+    "title": "Bleed Out",
+    "id": "vinyl_54_wspwr"
+  },
+  {
+    "price": 40.99,
+    "title": "The Heart Of Everything",
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "dateAdded": "2026-09-23",
+    "id": "vinyl_53_we8k8",
+    "coverUrl": "",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "artist": "Within Temptation"
+  },
+  {
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "coverUrl": "",
+    "artist": "Within Temptation",
+    "price": 31.99,
+    "title": "The Unforgiving",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "dateAdded": "2026-09-22",
+    "id": "vinyl_52_chexs"
+  },
+  {
+    "createdAt": "2026-09-26T10:14:34.811Z",
+    "coverUrl": "",
+    "updatedAt": "2026-09-26T10:14:34.811Z",
+    "price": 25.49,
+    "title": "Idols",
+    "artist": "Yungblud",
+    "dateAdded": "2026-09-25",
+    "id": "vinyl_55_n9gyv"
+  }
+]

@@ -1,10 +1,10 @@
 import React from 'react';
-import { BookOpen, User, Plus, Barcode, Library, Shield, LogOut, Settings } from 'lucide-react';
+import { BookOpen, User, Plus, Library, Shield, LogOut, Settings, Disc3 } from 'lucide-react';
 import { AuthUser } from '../types';
 
 interface NavbarProps {
-  currentTab: 'library' | 'dima' | 'masha';
-  onChangeTab: (tab: 'library' | 'dima' | 'masha') => void;
+  currentTab: 'library' | 'dima' | 'masha' | 'vinyls';
+  onChangeTab: (tab: 'library' | 'dima' | 'masha' | 'vinyls') => void;
   onOpenQuickAdd: () => void;
   onOpenBarcodeScan: () => void;
   onOpenAccessSettings: () => void;
@@ -12,6 +12,7 @@ interface NavbarProps {
   dimaReadingCount: number;
   mashaReadingCount: number;
   totalBooks: number;
+  totalVinyls?: number;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -24,6 +25,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   dimaReadingCount,
   mashaReadingCount,
   totalBooks,
+  totalVinyls = 0,
 }) => {
   return (
     <>
@@ -40,10 +42,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
             <div>
               <span className="font-editorial text-xl font-bold tracking-tight text-white">
-                Home Library
-              </span>
-              <span className="hidden sm:inline-block ml-2 text-[11px] font-sans px-2 py-0.5 rounded-full bg-stone-800 text-stone-300 font-semibold border border-stone-700">
-                {totalBooks} Books
+                Home Collection
               </span>
             </div>
           </div>
@@ -54,21 +53,45 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               id="desktop-nav-library"
               onClick={() => onChangeTab('library')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all cursor-pointer ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg transition-all cursor-pointer ${
                 currentTab === 'library'
                   ? 'bg-amber-700 text-white shadow-xs'
                   : 'text-stone-300 hover:text-white hover:bg-stone-700/60'
               }`}
             >
               <BookOpen className="w-4 h-4" />
-              <span>Master Library</span>
+              <span>Books</span>
+              {totalBooks > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-stone-900 text-amber-300 text-[10px] font-bold border border-amber-500/30">
+                  {totalBooks}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              id="desktop-nav-vinyls"
+              onClick={() => onChangeTab('vinyls')}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg transition-all cursor-pointer ${
+                currentTab === 'vinyls'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'text-stone-300 hover:text-white hover:bg-stone-700/60'
+              }`}
+            >
+              <Disc3 className="w-4 h-4 text-amber-400" />
+              <span>Vinyls</span>
+              {totalVinyls > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-stone-900 text-amber-300 text-[10px] font-bold border border-amber-500/30">
+                  {totalVinyls}
+                </span>
+              )}
             </button>
 
             <button
               type="button"
               id="desktop-nav-dima"
               onClick={() => onChangeTab('dima')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all cursor-pointer ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg transition-all cursor-pointer ${
                 currentTab === 'dima'
                   ? 'bg-amber-800 text-white shadow-xs'
                   : 'text-stone-300 hover:text-white hover:bg-stone-700/60'
@@ -77,7 +100,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="w-5 h-5 rounded-full bg-amber-600 text-[10px] font-bold flex items-center justify-center">
                 D
               </div>
-              <span>Dima&apos;s Dashboard</span>
+              <span>Dima</span>
               {dimaReadingCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-black text-[10px] font-bold">
                   {dimaReadingCount}
@@ -89,7 +112,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               id="desktop-nav-masha"
               onClick={() => onChangeTab('masha')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all cursor-pointer ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg transition-all cursor-pointer ${
                 currentTab === 'masha'
                   ? 'bg-rose-700 text-white shadow-xs'
                   : 'text-stone-300 hover:text-white hover:bg-stone-700/60'
@@ -98,7 +121,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="w-5 h-5 rounded-full bg-rose-600 text-[10px] font-bold flex items-center justify-center">
                 M
               </div>
-              <span>Masha&apos;s Dashboard</span>
+              <span>Masha</span>
               {mashaReadingCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-rose-400 text-black text-[10px] font-bold">
                   {mashaReadingCount}
@@ -109,17 +132,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Desktop Actions */}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              id="desktop-btn-scan-isbn"
-              onClick={onOpenBarcodeScan}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 border border-stone-700 transition-colors cursor-pointer"
-              title="Scan ISBN Barcode"
-            >
-              <Barcode className="w-4 h-4" />
-              <span className="hidden sm:inline">Scan</span>
-            </button>
-
             <button
               type="button"
               id="desktop-btn-quick-add"
@@ -161,19 +173,45 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Mobile-First Bottom Navigation Bar */}
       <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-stone-900/95 backdrop-blur-lg border-t border-stone-800 px-2 py-1.5 shadow-2xl safe-area-bottom">
         <div className="flex items-center justify-around max-w-md mx-auto">
-          {/* Library Tab */}
+          {/* Books Tab */}
           <button
             type="button"
             id="mobile-nav-library"
             onClick={() => onChangeTab('library')}
-            className={`flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl transition-all ${
+            className={`flex flex-col items-center gap-0.5 py-1 px-2 rounded-xl transition-all ${
               currentTab === 'library'
                 ? 'text-amber-400 font-bold'
                 : 'text-stone-400 hover:text-stone-200 font-medium'
             }`}
           >
             <BookOpen className="w-5 h-5" />
-            <span className="text-[10px] tracking-tight">Library</span>
+            <span className="text-[10px] tracking-tight">Books</span>
+          </button>
+
+          {/* Vinyls Tab */}
+          <button
+            type="button"
+            id="mobile-nav-vinyls"
+            onClick={() => onChangeTab('vinyls')}
+            className={`flex flex-col items-center gap-0.5 py-1 px-2 rounded-xl transition-all ${
+              currentTab === 'vinyls'
+                ? 'text-amber-400 font-bold'
+                : 'text-stone-400 hover:text-stone-200 font-medium'
+            }`}
+          >
+            <Disc3 className="w-5 h-5 text-amber-400" />
+            <span className="text-[10px] tracking-tight">Vinyls</span>
+          </button>
+
+          {/* Floating Action Quick Add in Center */}
+          <button
+            type="button"
+            id="mobile-nav-quick-add"
+            onClick={onOpenQuickAdd}
+            className="w-11 h-11 -mt-4 rounded-full bg-amber-600 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform ring-4 ring-stone-900 cursor-pointer"
+            title="Quick Add"
+          >
+            <Plus className="w-6 h-6" />
           </button>
 
           {/* Dima Dashboard Tab */}
@@ -181,7 +219,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             type="button"
             id="mobile-nav-dima"
             onClick={() => onChangeTab('dima')}
-            className={`relative flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl transition-all ${
+            className={`relative flex flex-col items-center gap-0.5 py-1 px-2 rounded-xl transition-all ${
               currentTab === 'dima'
                 ? 'text-amber-400 font-bold'
                 : 'text-stone-400 hover:text-stone-200 font-medium'
@@ -200,23 +238,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span className="text-[10px] tracking-tight">Dima</span>
           </button>
 
-          {/* Floating Action Quick Add in Center */}
-          <button
-            type="button"
-            id="mobile-nav-quick-add"
-            onClick={onOpenQuickAdd}
-            className="w-11 h-11 -mt-4 rounded-full bg-amber-600 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform ring-4 ring-stone-900 cursor-pointer"
-            title="Quick Add Book"
-          >
-            <Plus className="w-6 h-6" />
-          </button>
-
           {/* Masha Dashboard Tab */}
           <button
             type="button"
             id="mobile-nav-masha"
             onClick={() => onChangeTab('masha')}
-            className={`relative flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl transition-all ${
+            className={`relative flex flex-col items-center gap-0.5 py-1 px-2 rounded-xl transition-all ${
               currentTab === 'masha'
                 ? 'text-rose-400 font-bold'
                 : 'text-stone-400 hover:text-stone-200 font-medium'
