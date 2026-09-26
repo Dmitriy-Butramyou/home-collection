@@ -12,6 +12,11 @@ import {
   Users,
   Lock,
   Cloud,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  Database,
+  CheckCircle2,
 } from 'lucide-react';
 
 interface AccessControlModalProps {
@@ -21,6 +26,8 @@ interface AccessControlModalProps {
   authToken: string;
   onLogout: () => void;
   onUserListChanged?: () => void;
+  totalBooks?: number;
+  initialTab?: 'users' | 'export' | 'change-pin' | 'add-user';
 }
 
 interface AllowedUserData {
@@ -37,11 +44,17 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
   authToken,
   onLogout,
   onUserListChanged,
+  totalBooks,
+  initialTab = 'users',
 }) => {
-  const [activeTab, setActiveTab] = useState<'users' | 'change-pin' | 'add-user'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'export' | 'change-pin' | 'add-user'>(initialTab);
   const [users, setUsers] = useState<AllowedUserData[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  // CSV export state
+  const [isExporting, setIsExporting] = useState(false);
+  const [lastExportInfo, setLastExportInfo] = useState<{ filename: string; count: string; time: string } | null>(null);
 
   // Form states for changing PIN
   const [targetUserToChange, setTargetUserToChange] = useState<string>(currentUser.id);
@@ -72,9 +85,51 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      if (initialTab) {
+        setActiveTab(initialTab);
+      }
       fetchAllowedUsers();
     }
-  }, [isOpen, authToken]);
+  }, [isOpen, initialTab, authToken]);
+
+  const handleExportCsv = async () => {
+    setIsExporting(true);
+    setStatusFeedback({ text: 'Querying Firestore database & generating CSV...' });
+    try {
+      const res = await fetch('/api/books/export-csv', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to export library to CSV');
+      }
+
+      const blob = await res.blob();
+      const count = res.headers.get('X-Books-Count') || (totalBooks ? String(totalBooks) : '');
+      const today = new Date().toISOString().split('T')[0];
+      const filename = `home_library_${today}.csv`;
+
+      // Trigger automatic browser download
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setLastExportInfo({ filename, count, time: timeStr });
+      setStatusFeedback({ text: `Exported ${count ? count + ' books' : 'database'} successfully to ${filename}!` });
+      setTimeout(() => setStatusFeedback(null), 4000);
+    } catch (err: any) {
+      setStatusFeedback({ text: err.message || 'Export failed', isError: true });
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const handleChangePin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -191,10 +246,10 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
             </div>
             <div>
               <h2 className="font-editorial text-lg font-bold text-stone-900 dark:text-stone-100 leading-none">
-                Access & Privacy Settings
+                Library Settings & Export
               </h2>
               <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
-                Manage who has permission to view & edit your library
+                Manage access, PIN security, and export your database to CSV
               </p>
             </div>
           </div>
@@ -227,14 +282,29 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
         )}
 
         {/* Tabs */}
-        <div className="px-6 pt-4 border-b border-stone-100 dark:border-stone-800 flex items-center gap-2">
+        <div className="px-6 pt-4 border-b border-stone-100 dark:border-stone-800 flex items-center gap-1.5 overflow-x-auto">
           <button
             type="button"
+            id="tab-settings-export"
+            onClick={() => setActiveTab('export')}
+            className={`px-3 py-2 text-xs font-semibold rounded-t-lg transition-colors flex items-center gap-1.5 border-b-2 whitespace-nowrap cursor-pointer ${
+              activeTab === 'export'
+                ? 'border-amber-700 text-amber-800 dark:text-amber-400 font-bold'
+                : 'border-transparent text-stone-500 hover:text-stone-800 dark:hover:text-stone-200'
+            }`}
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>Export CSV</span>
+          </button>
+
+          <button
+            type="button"
+            id="tab-settings-users"
             onClick={() => setActiveTab('users')}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-t-lg transition-colors flex items-center gap-1.5 border-b-2 ${
+            className={`px-3 py-2 text-xs font-semibold rounded-t-lg transition-colors flex items-center gap-1.5 border-b-2 whitespace-nowrap cursor-pointer ${
               activeTab === 'users'
                 ? 'border-amber-700 text-amber-800 dark:text-amber-400 font-bold'
-                : 'border-transparent text-stone-500 hover:text-stone-800'
+                : 'border-transparent text-stone-500 hover:text-stone-800 dark:hover:text-stone-200'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
@@ -243,11 +313,12 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
 
           <button
             type="button"
+            id="tab-settings-pin"
             onClick={() => setActiveTab('change-pin')}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-t-lg transition-colors flex items-center gap-1.5 border-b-2 ${
+            className={`px-3 py-2 text-xs font-semibold rounded-t-lg transition-colors flex items-center gap-1.5 border-b-2 whitespace-nowrap cursor-pointer ${
               activeTab === 'change-pin'
                 ? 'border-amber-700 text-amber-800 dark:text-amber-400 font-bold'
-                : 'border-transparent text-stone-500 hover:text-stone-800'
+                : 'border-transparent text-stone-500 hover:text-stone-800 dark:hover:text-stone-200'
             }`}
           >
             <KeyRound className="w-3.5 h-3.5" />
@@ -256,11 +327,12 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
 
           <button
             type="button"
+            id="tab-settings-invite"
             onClick={() => setActiveTab('add-user')}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-t-lg transition-colors flex items-center gap-1.5 border-b-2 ${
+            className={`px-3 py-2 text-xs font-semibold rounded-t-lg transition-colors flex items-center gap-1.5 border-b-2 whitespace-nowrap cursor-pointer ${
               activeTab === 'add-user'
                 ? 'border-amber-700 text-amber-800 dark:text-amber-400 font-bold'
-                : 'border-transparent text-stone-500 hover:text-stone-800'
+                : 'border-transparent text-stone-500 hover:text-stone-800 dark:hover:text-stone-200'
             }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
@@ -270,6 +342,111 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
 
         {/* Tab Contents */}
         <div className="p-6">
+          {/* TAB: Export to CSV (Requested Feature) */}
+          {activeTab === 'export' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/50 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-600 dark:bg-emerald-700 text-white flex items-center justify-center shadow-xs">
+                      <FileSpreadsheet className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="font-editorial text-base font-bold text-stone-900 dark:text-stone-100">
+                        Export Library to CSV
+                      </h3>
+                      <p className="text-xs text-stone-600 dark:text-stone-400">
+                        Get current data directly from Cloud Firestore database
+                      </p>
+                    </div>
+                  </div>
+
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    <Database className="w-3 h-3" />
+                    Live DB
+                  </span>
+                </div>
+
+                <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                  Click the button below to retrieve the most up-to-date collection of books directly from the database and download an Excel/Google Sheets-compatible CSV file.
+                </p>
+
+                <div className="pt-2 border-t border-amber-200/60 dark:border-amber-900/40 grid grid-cols-2 gap-2 text-[11px] text-stone-600 dark:text-stone-400">
+                  <div className="flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>UTF-8 BOM (Cyrillic safe in Excel)</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>Dima & Masha reading statuses</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>Sorted by Author & Title</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>ISBN, Genres & Dates included</span>
+                  </div>
+                </div>
+
+                {/* Main Action Button */}
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    id="btn-export-db-csv"
+                    onClick={handleExportCsv}
+                    disabled={isExporting}
+                    className="w-full py-3 px-4 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-[0.99] text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
+                  >
+                    {isExporting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Querying Firestore DB & Generating CSV...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-4 h-4" />
+                        <span>Get Current Data from DB and Export as CSV</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Last Export Banner */}
+              {lastExportInfo && (
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs flex items-center justify-between gap-3 text-emerald-900 dark:text-emerald-300">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div>
+                      <span className="font-semibold">{lastExportInfo.filename}</span>
+                      <span className="text-[11px] block text-emerald-700 dark:text-emerald-400">
+                        {lastExportInfo.count ? `${lastExportInfo.count} books exported` : 'Exported'} at {lastExportInfo.time}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    disabled={isExporting}
+                    className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 cursor-pointer"
+                  >
+                    Download Again
+                  </button>
+                </div>
+              )}
+
+              {/* Schema breakdown note */}
+              <div className="text-[11px] text-stone-500 dark:text-stone-400 bg-stone-50 dark:bg-stone-800/50 p-3 rounded-xl border border-stone-200 dark:border-stone-800">
+                <span className="font-semibold text-stone-700 dark:text-stone-300 block mb-1">
+                  Exported CSV Columns:
+                </span>
+                Author, Title, Language, Genre, Dima Status, Dima Date Finished, Masha Status, Masha Date Finished, ISBN, Notes, Cover URL, ID, Created At, Updated At.
+              </div>
+            </div>
+          )}
+
           {/* TAB 1: Allowed People List */}
           {activeTab === 'users' && (
             <div className="space-y-4">
@@ -444,7 +621,7 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
           )}
         </div>
 
-        {/* Footer with Lock App / Logout */}
+        {/* Footer with Lock App / Logout and Quick Export */}
         <div className="px-6 py-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-1.5 text-xs text-stone-500">
@@ -457,18 +634,32 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            id="btn-lock-app-modal"
-            onClick={() => {
-              onClose();
-              onLogout();
-            }}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/60 rounded-xl transition-colors cursor-pointer border border-rose-200 dark:border-rose-900/50"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Lock Library</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              id="btn-footer-export-csv"
+              onClick={handleExportCsv}
+              disabled={isExporting}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-100/70 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 rounded-xl transition-colors cursor-pointer border border-amber-200/80 dark:border-amber-800/60 disabled:opacity-60"
+              title="Get current data from DB and export as CSV"
+            >
+              {isExporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />}
+              <span>Export CSV</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-lock-app-modal"
+              onClick={() => {
+                onClose();
+                onLogout();
+              }}
+              className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/60 rounded-xl transition-colors cursor-pointer border border-rose-200 dark:border-rose-900/50"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Lock Library</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

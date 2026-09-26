@@ -14,6 +14,7 @@ import {
   Filter,
   X,
   Sparkles,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 interface MasterLibraryProps {
@@ -22,6 +23,7 @@ interface MasterLibraryProps {
   onUpdateStatus: (bookId: string, user: 'dima' | 'masha', newStatus: ReadingStatus) => void;
   onOpenQuickAdd: () => void;
   onOpenBarcodeScan: () => void;
+  onOpenSettings?: (tab?: 'users' | 'export' | 'change-pin' | 'add-user') => void;
   availableLanguages: string[];
   availableGenres: string[];
 }
@@ -32,6 +34,7 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
   onUpdateStatus,
   onOpenQuickAdd,
   onOpenBarcodeScan,
+  onOpenSettings,
   availableLanguages,
   availableGenres,
 }) => {
@@ -180,6 +183,19 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            {onOpenSettings && (
+              <button
+                type="button"
+                id="btn-library-export-csv"
+                onClick={() => onOpenSettings('export')}
+                className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-300 border border-stone-200 dark:border-stone-700 transition-colors shadow-2xs cursor-pointer active:scale-95"
+                title="Get current data from DB and export as CSV (Settings)"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span className="hidden sm:inline">Export CSV</span>
+              </button>
+            )}
+
             <button
               type="button"
               id="btn-scan-isbn-header"

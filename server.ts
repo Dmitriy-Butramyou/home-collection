@@ -22,7 +22,6 @@ app.use(express.json({ limit: '15mb' }));
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DATA_FILE = path.join(DATA_DIR, 'library.json');
 const DATA_AUTH_FILE = path.join(DATA_DIR, 'auth.json');
-const INITIAL_FILE = path.join(process.cwd(), 'src', 'data', 'initialBooks.json');
 
 interface Book {
   id: string;
@@ -242,21 +241,7 @@ function loadBooks(): Book[] {
       return booksCache;
     }
   } catch (err) {
-    console.error('Error reading library.json, fallback to initial:', err);
-  }
-
-  try {
-    if (fs.existsSync(INITIAL_FILE)) {
-      const raw = fs.readFileSync(INITIAL_FILE, 'utf8');
-      booksCache = JSON.parse(raw);
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
-      }
-      fs.writeFileSync(DATA_FILE, JSON.stringify(booksCache, null, 2));
-      return booksCache;
-    }
-  } catch (err) {
-    console.error('Error reading initialBooks.json:', err);
+    console.error('Error reading library.json:', err);
   }
 
   booksCache = [];
@@ -285,21 +270,9 @@ async function syncBooksWithFirestore(): Promise<void> {
         if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
         fs.writeFileSync(DATA_FILE, JSON.stringify(booksCache, null, 2));
       } catch {}
-      console.log(`[Firestore] Successfully loaded ${booksCache.length} books from Cloud Firestore.`);
+      console.log(`[Firestore] Successfully loaded ${booksCache.length} books directly from Cloud Firestore.`);
     } else {
-      // First boot: Seed all initial books to Firestore in batches
-      console.log(`[Firestore] Cloud database is empty. Migrating ${booksCache.length} books to Cloud Firestore...`);
-      const BATCH_SIZE = 400;
-      for (let i = 0; i < booksCache.length; i += BATCH_SIZE) {
-        const chunk = booksCache.slice(i, i + BATCH_SIZE);
-        const batch = writeBatch(db);
-        for (const book of chunk) {
-          const bRef = doc(db, 'books', book.id);
-          batch.set(bRef, book);
-        }
-        await batch.commit();
-      }
-      console.log(`[Firestore] Migrated all ${booksCache.length} books to Cloud Firestore permanently!`);
+      console.log('[Firestore] Database collection "books" is ready.');
     }
   } catch (err) {
     console.error('[Firestore] Error syncing books with Cloud Firestore:', err);
@@ -624,13 +597,149 @@ app.post('/api/auth/update-family-passcode', requireAuth, (req: Request, res: Re
 
 // ================= BOOK API ROUTES (PROTECTED) =================
 
-// Get all books
-app.get('/api/books', requireAuth, (req: Request, res: Response) => {
+// Export current library data directly from Firestore DB as CSV
+app.get(['/api/books/export-csv', '/api/export-csv', '/api/export/csv'], requireAuth, async (req: Request, res: Response) => {
+  try {
+    const db = getFirestoreDb();
+    let books: Book[] = [];
+
+    // Query Firestore collection directly to ensure we get live current data from db
+    if (db) {
+      try {
+        const booksCol = collection(db, 'books');
+        const snapshot = await getDocs(booksCol);
+        if (!snapshot.empty) {
+          snapshot.forEach((docSnap) => {
+            books.push(docSnap.data() as Book);
+          });
+          console.log(`[Export CSV] Fetched ${books.length} books directly from Cloud Firestore.`);
+        }
+      } catch (dbErr) {
+        console.warn('[Export CSV] Firestore query warning, falling back to local cache:', dbErr);
+      }
+    }
+
+    // Fallback if Firestore query returned 0 books or failed
+    if (books.length === 0) {
+      books = [...booksCache];
+    }
+
+    // Primary Sort: Author (Russian locale aware), then Title
+    books.sort((a, b) => {
+      const authorComp = (a.author || '').localeCompare(b.author || '', 'ru', { sensitivity: 'base' });
+      if (authorComp !== 0) return authorComp;
+      return (a.title || '').localeCompare(b.title || '', 'ru', { sensitivity: 'base' });
+    });
+
+    // Helper to escape CSV values according to RFC 4180
+    const escapeCsv = (val: any): string => {
+      if (val === null || val === undefined) return '';
+      const str = String(val);
+      if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    const headers = [
+      'Author',
+      'Title',
+      'Language',
+      'Genre',
+      'Dima Status',
+      'Dima Date Finished',
+      'Masha Status',
+      'Masha Date Finished',
+      'ISBN',
+      'Notes',
+      'Cover URL',
+      'ID',
+      'Created At',
+      'Updated At',
+    ];
+
+    const rows = books.map((b) => [
+      b.author || '',
+      b.title || '',
+      b.language || 'Russian',
+      b.genre || '',
+      b.dimaStatus || 'Not Read',
+      b.dimaDateFinished || '',
+      b.mashaStatus || 'Not Read',
+      b.mashaDateFinished || '',
+      b.isbn || '',
+      b.notes || '',
+      b.coverUrl || '',
+      b.id || '',
+      b.createdAt || '',
+      b.updatedAt || '',
+    ]);
+
+    // Prepend UTF-8 Byte Order Mark (\uFEFF) so Excel & Google Sheets correctly decode Cyrillic & German characters
+    const csvContent =
+      '\uFEFF' +
+      [
+        headers.map(escapeCsv).join(','),
+        ...rows.map((row) => row.map(escapeCsv).join(',')),
+      ].join('\r\n');
+
+    const today = new Date().toISOString().split('T')[0];
+    const filename = `home_library_${today}.csv`;
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('X-Books-Count', String(books.length));
+    res.setHeader('X-Source', db ? 'firestore' : 'cache');
+    res.status(200).send(csvContent);
+  } catch (err: any) {
+    console.error('[Export CSV] Error generating CSV:', err);
+    res.status(500).json({ error: 'Failed to export library to CSV: ' + err.message });
+  }
+});
+
+// Get all books directly from Cloud Firestore database
+app.get('/api/books', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const db = getFirestoreDb();
+    if (db) {
+      const booksCol = collection(db, 'books');
+      const snapshot = await getDocs(booksCol);
+      if (!snapshot.empty) {
+        const remoteBooks: Book[] = [];
+        snapshot.forEach((docSnap) => {
+          remoteBooks.push(docSnap.data() as Book);
+        });
+        remoteBooks.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+        booksCache = remoteBooks;
+
+        // Keep local backup file synced
+        try {
+          if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+          fs.writeFileSync(DATA_FILE, JSON.stringify(booksCache, null, 2));
+        } catch {}
+
+        return res.json(booksCache);
+      }
+    }
+  } catch (err) {
+    console.warn('[Firestore] Error querying books directly from database, falling back to cache:', err);
+  }
   res.json(booksCache);
 });
 
-// Get single book
-app.get('/api/books/:id', requireAuth, (req: Request, res: Response) => {
+// Get single book directly from Cloud Firestore database
+app.get('/api/books/:id', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const db = getFirestoreDb();
+    if (db) {
+      const bookSnap = await getDoc(doc(db, 'books', req.params.id));
+      if (bookSnap.exists()) {
+        return res.json(bookSnap.data() as Book);
+      }
+    }
+  } catch (err) {
+    console.warn(`[Firestore] Error querying book ${req.params.id} directly from db:`, err);
+  }
   const book = booksCache.find((b) => b.id === req.params.id);
   if (!book) {
     return res.status(404).json({ error: 'Book not found' });
@@ -1134,36 +1243,6 @@ app.get('/api/lookup-isbn', async (req: Request, res: Response) => {
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to query ISBN: ' + err.message });
   }
-});
-
-// Reset data endpoint (if user wants to revert to pristine initial list)
-app.post('/api/reset-data', requireAuth, async (req: Request, res: Response) => {
-  try {
-    if (fs.existsSync(INITIAL_FILE)) {
-      const raw = fs.readFileSync(INITIAL_FILE, 'utf8');
-      booksCache = JSON.parse(raw);
-      saveBooks();
-
-      const db = getFirestoreDb();
-      if (db) {
-        // Sync reset to Cloud Firestore
-        const BATCH_SIZE = 400;
-        for (let i = 0; i < booksCache.length; i += BATCH_SIZE) {
-          const chunk = booksCache.slice(i, i + BATCH_SIZE);
-          const batch = writeBatch(db);
-          for (const book of chunk) {
-            batch.set(doc(db, 'books', book.id), book);
-          }
-          await batch.commit();
-        }
-      }
-
-      return res.json({ success: true, count: booksCache.length });
-    }
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
-  }
-  res.status(400).json({ error: 'No initial data found' });
 });
 
 // Library statistics endpoint

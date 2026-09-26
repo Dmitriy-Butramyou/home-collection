@@ -180,7 +180,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             </h2>
           </div>
           <span className="text-xs text-stone-500">
-            {readingNowBooks.length === 0 ? 'None in progress' : 'Multiple books supported'}
+            {readingNowBooks.length === 0 ? 'None in progress' : ''}
           </span>
         </div>
 

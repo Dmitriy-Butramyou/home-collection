@@ -8,7 +8,6 @@ import { QuickAddModal } from './components/QuickAddModal';
 import { BarcodeScannerModal } from './components/BarcodeScannerModal';
 import { AuthGate } from './components/AuthGate';
 import { AccessControlModal } from './components/AccessControlModal';
-import initialBooksData from './data/initialBooks.json';
 import { CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 
 const TOKEN_KEY = 'home_library_auth_token';
@@ -23,9 +22,15 @@ export default function App() {
     { id: 'masha', name: 'Masha', role: 'admin' },
   ]);
   const [isAccessControlOpen, setIsAccessControlOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<'users' | 'export' | 'change-pin' | 'add-user'>('users');
 
-  // Books and navigation state
-  const [books, setBooks] = useState<Book[]>(initialBooksData as Book[]);
+  const handleOpenSettings = (tab: 'users' | 'export' | 'change-pin' | 'add-user' = 'users') => {
+    setSettingsInitialTab(tab);
+    setIsAccessControlOpen(true);
+  };
+
+  // Books and navigation state - fetched directly from database
+  const [books, setBooks] = useState<Book[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [currentTab, setCurrentTab] = useState<'library' | 'dima' | 'masha'>('library');
 
@@ -105,7 +110,7 @@ export default function App() {
       const res = await authFetch('/api/books');
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           setBooks(data);
         }
       }
@@ -168,7 +173,7 @@ export default function App() {
   }, [books]);
 
   const availableGenres = useMemo(() => {
-    const set = new Set<string>(['Magic', 'Детектив', 'Приключения', 'Классика', 'Научпоп', 'Фантастика', 'Триллер']);
+    const set = new Set<string>(['Detective', 'Thriller', 'Science Fiction', 'Popular Science', 'Adventures', 'Magic']);
     books.forEach((b) => {
       if (b.genre?.trim()) set.add(b.genre.trim());
     });
@@ -353,6 +358,16 @@ export default function App() {
     );
   }
 
+  // If loading books directly from database for the first time
+  if (isLoading && books.length === 0) {
+    return (
+      <div className="min-h-screen bg-stone-950 flex flex-col items-center justify-center text-stone-300">
+        <Loader2 className="w-8 h-8 text-amber-500 animate-spin mb-3" />
+        <p className="text-xs font-semibold text-stone-400">Loading library from database...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-stone-100 dark:bg-stone-950 text-stone-900 dark:text-stone-100 flex flex-col antialiased selection:bg-amber-200 dark:selection:bg-amber-900">
       {/* Top / Bottom Navigation */}
@@ -361,7 +376,7 @@ export default function App() {
         onChangeTab={setCurrentTab}
         onOpenQuickAdd={() => setIsQuickAddOpen(true)}
         onOpenBarcodeScan={() => setIsBarcodeOpen(true)}
-        onOpenAccessSettings={() => setIsAccessControlOpen(true)}
+        onOpenAccessSettings={() => handleOpenSettings('users')}
         currentUser={currentUser}
         dimaReadingCount={dimaReadingCount}
         mashaReadingCount={mashaReadingCount}
@@ -378,6 +393,7 @@ export default function App() {
             onUpdateStatus={handleUpdateStatus}
             onOpenQuickAdd={() => setIsQuickAddOpen(true)}
             onOpenBarcodeScan={() => setIsBarcodeOpen(true)}
+            onOpenSettings={handleOpenSettings}
             availableLanguages={availableLanguages}
             availableGenres={availableGenres}
           />
@@ -457,6 +473,8 @@ export default function App() {
           authToken={authToken}
           onLogout={handleLogout}
           onUserListChanged={checkAuthStatus}
+          totalBooks={books.length}
+          initialTab={settingsInitialTab}
         />
       )}
     </div>

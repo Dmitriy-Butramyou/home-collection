@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, User, Plus, Barcode, Library, Shield, LogOut } from 'lucide-react';
+import { BookOpen, User, Plus, Barcode, Library, Shield, LogOut, Settings } from 'lucide-react';
 import { AuthUser } from '../types';
 
 interface NavbarProps {
@@ -130,13 +130,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>Quick Add</span>
             </button>
 
-            {/* Access & User Profile Control Button */}
+            {/* Settings, Export & User Access Control Button */}
             <button
               type="button"
               id="btn-desktop-access-control"
               onClick={onOpenAccessSettings}
               className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl bg-stone-800/90 hover:bg-stone-700 border border-stone-700/80 transition-colors cursor-pointer text-xs"
-              title="Manage Allowed Access & Security"
+              title="Library Settings, Export CSV & Access Control"
             >
               <div
                 className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-white ${
@@ -150,9 +150,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {currentUser?.name.charAt(0) || <User className="w-3.5 h-3.5" />}
               </div>
               <span className="font-semibold text-stone-200 hidden lg:inline">
-                {currentUser?.name || 'Access'}
+                Settings
               </span>
-              <Shield className="w-3.5 h-3.5 text-emerald-400" />
+              <Settings className="w-3.5 h-3.5 text-amber-400" />
             </button>
           </div>
         </div>
@@ -235,16 +235,16 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span className="text-[10px] tracking-tight">Masha</span>
           </button>
 
-          {/* Access / Lock Settings Button */}
+          {/* Settings & Export Button */}
           <button
             type="button"
             id="mobile-nav-access-settings"
             onClick={onOpenAccessSettings}
             className="flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl text-stone-400 hover:text-stone-200 transition-all cursor-pointer"
-            title="Access & Security Settings"
+            title="Library Settings & Export CSV"
           >
-            <Shield className="w-5 h-5 text-emerald-400" />
-            <span className="text-[10px] tracking-tight">Access</span>
+            <Settings className="w-5 h-5 text-amber-400" />
+            <span className="text-[10px] tracking-tight">Settings</span>
           </button>
         </div>
       </div>
