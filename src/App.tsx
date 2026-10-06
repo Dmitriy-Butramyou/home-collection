@@ -42,6 +42,24 @@ export default function App() {
   const [isVinylLoading, setIsVinylLoading] = useState(true);
   const [selectedVinyl, setSelectedVinyl] = useState<Vinyl | null>(null);
   const [isAddVinylOpen, setIsAddVinylOpen] = useState(false);
+  const [showVinylPrices, setShowVinylPrices] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('home_library_show_vinyl_prices');
+      return saved !== null ? JSON.parse(saved) : false;
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleVinylPrices = () => {
+    setShowVinylPrices((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('home_library_show_vinyl_prices', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   // Modals
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
@@ -536,6 +554,8 @@ export default function App() {
             onSelectVinyl={(v) => setSelectedVinyl(v)}
             onOpenAddModal={() => setIsAddVinylOpen(true)}
             authToken={authToken}
+            showPrices={showVinylPrices}
+            onToggleShowPrices={handleToggleVinylPrices}
           />
         )}
       </main>
@@ -592,6 +612,7 @@ export default function App() {
           onSave={handleSaveVinyl}
           onDelete={handleDeleteVinyl}
           authToken={authToken}
+          showPrices={showVinylPrices}
         />
       )}
 

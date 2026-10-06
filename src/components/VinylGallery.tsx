@@ -12,6 +12,8 @@ import {
   Layers,
   X,
   Loader2,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 interface VinylGalleryProps {
@@ -20,6 +22,8 @@ interface VinylGalleryProps {
   onSelectVinyl: (vinyl: Vinyl) => void;
   onOpenAddModal: () => void;
   authToken: string;
+  showPrices?: boolean;
+  onToggleShowPrices?: () => void;
 }
 
 export const VinylGallery: React.FC<VinylGalleryProps> = ({
@@ -28,7 +32,33 @@ export const VinylGallery: React.FC<VinylGalleryProps> = ({
   onSelectVinyl,
   onOpenAddModal,
   authToken,
+  showPrices: showPricesProp,
+  onToggleShowPrices: onToggleShowPricesProp,
 }) => {
+  const [internalShowPrices, setInternalShowPrices] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('home_library_show_vinyl_prices');
+      return saved !== null ? JSON.parse(saved) : false;
+    } catch {
+      return false;
+    }
+  });
+
+  const showPrices = showPricesProp !== undefined ? showPricesProp : internalShowPrices;
+  const handleTogglePrices = () => {
+    if (onToggleShowPricesProp) {
+      onToggleShowPricesProp();
+    } else {
+      setInternalShowPrices((prev) => {
+        const next = !prev;
+        try {
+          localStorage.setItem('home_library_show_vinyl_prices', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    }
+  };
+
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<VinylSortOption>('artist_asc');
   const [isExporting, setIsExporting] = useState(false);
@@ -140,6 +170,31 @@ export const VinylGallery: React.FC<VinylGalleryProps> = ({
 
           {/* Quick Actions in Banner */}
           <div className="flex items-center gap-2.5 flex-wrap">
+            {/* Show / Hide Prices Toggle */}
+            <button
+              type="button"
+              id="btn-toggle-vinyl-prices"
+              onClick={handleTogglePrices}
+              className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-colors shadow-sm cursor-pointer ${
+                showPrices
+                  ? 'bg-amber-500/20 text-amber-200 border-amber-500/40 hover:bg-amber-500/30'
+                  : 'bg-stone-800/90 text-stone-300 border-stone-700 hover:bg-stone-750 hover:text-white'
+              }`}
+              title={showPrices ? 'Hide prices across vinyls and stats' : 'Show prices across vinyls and stats'}
+            >
+              {showPrices ? (
+                <>
+                  <EyeOff className="w-4 h-4 text-amber-300" />
+                  <span>Hide Prices</span>
+                </>
+              ) : (
+                <>
+                  <Eye className="w-4 h-4 text-stone-400" />
+                  <span>Show Prices</span>
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               id="btn-export-vinyls-csv"
@@ -177,10 +232,14 @@ export const VinylGallery: React.FC<VinylGalleryProps> = ({
               <Coins className="w-4 h-4 text-amber-400" />
             </div>
             <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              €{stats.totalInvestment.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {showPrices
+                ? `€${stats.totalInvestment.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                : '****'}
             </div>
             <p className="text-[11px] text-stone-400 mt-1">
-              Total spent across {stats.pricedCount} priced records
+              {showPrices
+                ? `Total spent across ${stats.pricedCount} priced records`
+                : `${stats.pricedCount} priced records (prices hidden)`}
             </p>
           </div>
 
@@ -207,10 +266,10 @@ export const VinylGallery: React.FC<VinylGalleryProps> = ({
               <Sparkles className="w-4 h-4 text-amber-400" />
             </div>
             <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              €{stats.avgPrice.toFixed(2)}
+              {showPrices ? `€${stats.avgPrice.toFixed(2)}` : '****'}
             </div>
             <p className="text-[11px] text-stone-400 mt-1">
-              Average spent per vinyl purchase
+              {showPrices ? 'Average spent per vinyl purchase' : 'Average cost hidden'}
             </p>
           </div>
         </div>
@@ -319,6 +378,7 @@ export const VinylGallery: React.FC<VinylGalleryProps> = ({
               key={vinyl.id}
               vinyl={vinyl}
               onClick={() => onSelectVinyl(vinyl)}
+              showPrices={showPrices}
             />
           ))}
         </div>

@@ -22,6 +22,7 @@ interface VinylDetailModalProps {
   onSave: (id: string, updates: Partial<Vinyl>) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   authToken: string;
+  showPrices?: boolean;
 }
 
 export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
@@ -30,6 +31,7 @@ export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
   onSave,
   onDelete,
   authToken,
+  showPrices = false,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -138,9 +140,11 @@ export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
   };
 
   const formattedPrice =
-    vinyl.price !== null && vinyl.price !== undefined
-      ? `€${Number(vinyl.price).toFixed(2)}`
-      : 'Price not recorded';
+    showPrices
+      ? vinyl.price !== null && vinyl.price !== undefined
+        ? `€${Number(vinyl.price).toFixed(2)}`
+        : 'Price not recorded'
+      : '****';
 
   return (
     <div

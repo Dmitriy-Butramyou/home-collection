@@ -6,11 +6,12 @@ import { Tag } from 'lucide-react';
 interface VinylCardProps {
   vinyl: Vinyl;
   onClick: () => void;
+  showPrices?: boolean;
 }
 
-export const VinylCard: React.FC<VinylCardProps> = ({ vinyl, onClick }) => {
+export const VinylCard: React.FC<VinylCardProps> = ({ vinyl, onClick, showPrices = false }) => {
   const formattedPrice =
-    vinyl.price !== null && vinyl.price !== undefined
+    showPrices && vinyl.price !== null && vinyl.price !== undefined
       ? `€${Number(vinyl.price).toFixed(2)}`
       : null;
 
@@ -75,7 +76,7 @@ export const VinylCard: React.FC<VinylCardProps> = ({ vinyl, onClick }) => {
         {/* Date added / price indicator */}
         <div className="flex items-center justify-between text-[11px] text-stone-400 dark:text-stone-500 mt-1">
           <span>{vinyl.dateAdded ? vinyl.dateAdded.split('T')[0] : 'Added'}</span>
-          {!formattedPrice && (
+          {showPrices && !formattedPrice && (
             <span className="text-stone-400 dark:text-stone-600 italic">No price</span>
           )}
         </div>
