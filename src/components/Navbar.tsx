@@ -78,7 +78,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   : 'text-stone-300 hover:text-white hover:bg-stone-700/60'
               }`}
             >
-              <Disc3 className="w-4 h-4 text-amber-400" />
+              <Disc3 className="w-4 h-4" />
               <span>Vinyls</span>
               {totalVinyls > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-stone-900 text-amber-300 text-[10px] font-bold border border-amber-500/30">
@@ -199,7 +199,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 : 'text-stone-400 hover:text-stone-200 font-medium'
             }`}
           >
-            <Disc3 className="w-5 h-5 text-amber-400" />
+            <Disc3 className="w-5 h-5 " />
             <span className="text-[10px] tracking-tight">Vinyls</span>
           </button>
 
