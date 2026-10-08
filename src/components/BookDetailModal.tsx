@@ -13,6 +13,7 @@ import {
   BookOpen,
   Edit3,
   Sparkles,
+  FileText,
 } from 'lucide-react';
 
 interface BookDetailModalProps {
@@ -40,6 +41,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
   const [language, setLanguage] = useState(book?.language || 'Russian');
   const [genre, setGenre] = useState(book?.genre || '');
   const [coverUrl, setCoverUrl] = useState(book?.coverUrl || '');
+  const [description, setDescription] = useState(book?.description || '');
   const [dimaStatus, setDimaStatus] = useState<ReadingStatus>(book?.dimaStatus || 'Not Read');
   const [mashaStatus, setMashaStatus] = useState<ReadingStatus>(book?.mashaStatus || 'Not Read');
   const [dimaDateFinished, setDimaDateFinished] = useState(book?.dimaDateFinished || '');
@@ -59,6 +61,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
       setLanguage(book.language || 'Russian');
       setGenre(book.genre || '');
       setCoverUrl(book.coverUrl || '');
+      setDescription(book.description || '');
       setDimaStatus(book.dimaStatus || 'Not Read');
       setMashaStatus(book.mashaStatus || 'Not Read');
       setDimaDateFinished(book.dimaDateFinished || '');
@@ -146,6 +149,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
       setLanguage(book.language || 'Russian');
       setGenre(book.genre || '');
       setCoverUrl(book.coverUrl || '');
+      setDescription(book.description || '');
       setDimaStatus(book.dimaStatus || 'Not Read');
       setMashaStatus(book.mashaStatus || 'Not Read');
       setDimaDateFinished(book.dimaDateFinished || '');
@@ -167,6 +171,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
       language: finalLanguage,
       genre: genre.trim(),
       coverUrl: coverUrl.trim(),
+      description: description.trim(),
       dimaStatus,
       mashaStatus,
       dimaDateFinished: dimaStatus === 'Finished' ? (dimaDateFinished || getToday()) : undefined,
@@ -345,6 +350,33 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Book Description */}
+                {book.description ? (
+                  <div className="p-4 rounded-2xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40 space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-300 uppercase tracking-wider">
+                      <FileText className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                      <span>Description</span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-300 whitespace-pre-wrap leading-relaxed">
+                      {book.description}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-2xl bg-stone-50/60 dark:bg-stone-800/30 border border-dashed border-stone-200 dark:border-stone-700/80 flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-xs text-stone-400 dark:text-stone-500">
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>No description added yet</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditing(true)}
+                      className="text-xs text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300 font-semibold cursor-pointer"
+                    >
+                      + Add Description
+                    </button>
+                  </div>
+                )}
 
                 {/* Personal Notes (if present) */}
                 {book.notes && (
@@ -616,6 +648,21 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Description Field */}
+              <div>
+                <label htmlFor="detail-description" className="block text-xs font-semibold text-stone-700 dark:text-stone-300 uppercase tracking-wider mb-1">
+                  Description
+                </label>
+                <textarea
+                  id="detail-description"
+                  rows={4}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Plot overview, synopsis, edition background, or key themes..."
+                  className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500 resize-y leading-relaxed"
+                />
               </div>
 
               {/* Optional ISBN & Notes */}

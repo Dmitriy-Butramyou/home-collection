@@ -40,6 +40,7 @@ interface Book {
   language: string;
   genre: string;
   coverUrl?: string;
+  description?: string;
   dimaStatus: 'Not Read' | 'Reading Now' | 'Finished';
   mashaStatus: 'Not Read' | 'Reading Now' | 'Finished';
   dimaDateFinished?: string;
@@ -662,6 +663,7 @@ app.get(['/api/books/export-csv', '/api/export-csv', '/api/export/csv'], require
       'Masha Status',
       'Masha Date Finished',
       'ISBN',
+      'Description',
       'Notes',
       'Cover URL',
       'ID',
@@ -679,6 +681,7 @@ app.get(['/api/books/export-csv', '/api/export-csv', '/api/export/csv'], require
       b.mashaStatus || 'Not Read',
       b.mashaDateFinished || '',
       b.isbn || '',
+      b.description || '',
       b.notes || '',
       b.coverUrl || '',
       b.id || '',
@@ -819,6 +822,7 @@ app.post('/api/books', requireAuth, async (req: Request, res: Response) => {
     mashaDateFinished,
     isbn,
     notes,
+    description,
   } = req.body;
 
   if (!title?.trim() || !author?.trim()) {
@@ -836,6 +840,7 @@ app.post('/api/books', requireAuth, async (req: Request, res: Response) => {
     language: language?.trim() ? language.trim() : 'Russian',
     genre: genre ? genre.trim() : '',
     coverUrl: coverUrl?.trim() || '',
+    description: description?.trim() || '',
     dimaStatus: dStatus,
     mashaStatus: mStatus,
     dimaDateFinished: dStatus === 'Finished' ? (dimaDateFinished || today) : undefined,

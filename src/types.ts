@@ -5,6 +5,7 @@ export interface Book {
   language: string; // Defaults to "Russian" if empty
   genre: string;
   coverUrl?: string;
+  description?: string;
   dimaStatus: ReadingStatus;
   mashaStatus: ReadingStatus;
   dimaDateFinished?: string;
