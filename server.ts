@@ -23,6 +23,16 @@ import {
   findAlbumCover,
   exportVinylsCsv,
 } from './src/lib/vinylServer';
+import {
+  syncGamesWithFirestore,
+  getAllGames,
+  getGameById,
+  addGame,
+  updateGame,
+  deleteGame,
+  lookupBoardGameCoverAndInfo,
+  exportGamesCsv,
+} from './src/lib/gameServer';
 
 const app = express();
 const PORT = 3000;
@@ -349,6 +359,7 @@ console.log(`Loaded ${booksCache.length} books in local cache. Connecting to Fir
 syncAuthWithFirestore().catch(console.error);
 syncBooksWithFirestore().catch(console.error);
 syncVinylsWithFirestore().catch(console.error);
+syncGamesWithFirestore().catch(console.error);
 
 function getTodayString(): string {
   const d = new Date();
@@ -1439,6 +1450,112 @@ app.delete('/api/vinyls/:id', requireAuth, async (req: Request, res: Response) =
     res.json({ success: true, message: 'Vinyl record deleted.' });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to delete vinyl: ' + err.message });
+  }
+});
+
+// ================= BOARD GAMES MODULE API ROUTES =================
+
+// Get all board games
+app.get('/api/games', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const list = await getAllGames();
+    res.json(list);
+  } catch (err: any) {
+    console.error('Error fetching games:', err);
+    res.status(500).json({ error: 'Failed to fetch board games: ' + err.message });
+  }
+});
+
+// Export games collection as CSV
+app.get('/api/games/export-csv', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const { csv, count } = await exportGamesCsv();
+    const today = new Date().toISOString().split('T')[0];
+    const filename = `board_games_${today}.csv`;
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('X-Games-Count', String(count));
+    res.status(200).send(csv);
+  } catch (err: any) {
+    console.error('Error exporting games CSV:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Automated board game cover & metadata lookup
+app.post('/api/games/lookup-cover', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const { title } = req.body;
+    if (!title || !title.trim()) {
+      return res.status(400).json({ error: 'Title is required' });
+    }
+    const result = await lookupBoardGameCoverAndInfo(title.trim());
+    res.json(result || {});
+  } catch (err: any) {
+    console.error('Error in board game lookup:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get single board game
+app.get('/api/games/:id', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const game = await getGameById(req.params.id);
+    if (!game) {
+      return res.status(404).json({ error: 'Game not found' });
+    }
+    res.json(game);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Add new board game
+app.post('/api/games', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const { title, minPlayers, maxPlayers, playingTime, coverUrl, description } = req.body;
+    if (!title || !title.trim()) {
+      return res.status(400).json({ error: 'Title is required' });
+    }
+
+    const created = await addGame({
+      title,
+      minPlayers,
+      maxPlayers,
+      playingTime,
+      coverUrl,
+      description,
+    });
+    res.status(201).json(created);
+  } catch (err: any) {
+    console.error('Error creating game:', err);
+    res.status(500).json({ error: 'Failed to create game: ' + err.message });
+  }
+});
+
+// Update board game
+app.put('/api/games/:id', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const updates = req.body;
+    const updated = await updateGame(req.params.id, updates);
+    if (!updated) {
+      return res.status(404).json({ error: 'Game not found' });
+    }
+    res.json(updated);
+  } catch (err: any) {
+    console.error(`Error updating game ${req.params.id}:`, err);
+    res.status(500).json({ error: 'Failed to update game: ' + err.message });
+  }
+});
+
+// Delete board game
+app.delete('/api/games/:id', requireAuth, async (req: Request, res: Response) => {
+  try {
+    await deleteGame(req.params.id);
+    res.json({ success: true, message: 'Game deleted.' });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Failed to delete game: ' + err.message });
   }
 });
 

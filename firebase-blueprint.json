@@ -61,6 +61,23 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "artist", "title", "createdAt", "updatedAt"]
+    },
+    "Game": {
+      "title": "Game",
+      "description": "Represents a board game in the shared collection",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "minPlayers": { "type": "number" },
+        "maxPlayers": { "type": "number" },
+        "playingTime": { "type": "number" },
+        "coverUrl": { "type": "string" },
+        "description": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "title", "minPlayers", "maxPlayers", "playingTime", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -71,6 +88,10 @@
     "/vinyls/{vinylId}": {
       "schema": { "$ref": "#/entities/Vinyl" },
       "description": "Collection of all vinyl records in the shared collection"
+    },
+    "/games/{gameId}": {
+      "schema": { "$ref": "#/entities/Game" },
+      "description": "Collection of all board games in the shared collection"
     },
     "/allowedUsers/{userId}": {
       "schema": { "$ref": "#/entities/AllowedUser" },

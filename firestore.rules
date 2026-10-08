@@ -9,6 +9,9 @@ service cloud.firestore {
     match /vinyls/{vinylId} {
       allow read, write: if true;
     }
+    match /games/{gameId} {
+      allow read, write: if true;
+    }
     match /allowedUsers/{userId} {
       allow read, write: if true;
     }

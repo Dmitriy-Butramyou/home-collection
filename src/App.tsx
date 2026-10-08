@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Book, ReadingStatus, AuthUser, Vinyl } from './types';
+import { Book, ReadingStatus, AuthUser, Vinyl, Game } from './types';
 import { Navbar } from './components/Navbar';
 import { MasterLibrary } from './components/MasterLibrary';
 import { UserDashboard } from './components/UserDashboard';
@@ -11,6 +11,9 @@ import { AccessControlModal } from './components/AccessControlModal';
 import { VinylGallery } from './components/VinylGallery';
 import { VinylDetailModal } from './components/VinylDetailModal';
 import { AddVinylModal } from './components/AddVinylModal';
+import { GamesGallery } from './components/GamesGallery';
+import { GameDetailModal } from './components/GameDetailModal';
+import { AddGameModal } from './components/AddGameModal';
 import { CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 
 const TOKEN_KEY = 'home_library_auth_token';
@@ -35,13 +38,19 @@ export default function App() {
   // Books and navigation state - fetched directly from database
   const [books, setBooks] = useState<Book[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [currentTab, setCurrentTab] = useState<'library' | 'dima' | 'masha' | 'vinyls'>('library');
+  const [currentTab, setCurrentTab] = useState<'library' | 'dima' | 'masha' | 'vinyls' | 'games'>('library');
 
   // Vinyl collection state
   const [vinyls, setVinyls] = useState<Vinyl[]>([]);
   const [isVinylLoading, setIsVinylLoading] = useState(true);
   const [selectedVinyl, setSelectedVinyl] = useState<Vinyl | null>(null);
   const [isAddVinylOpen, setIsAddVinylOpen] = useState(false);
+
+  // Board games state
+  const [games, setGames] = useState<Game[]>([]);
+  const [isGamesLoading, setIsGamesLoading] = useState(true);
+  const [selectedGame, setSelectedGame] = useState<Game | null>(null);
+  const [isAddGameOpen, setIsAddGameOpen] = useState(false);
   const [showVinylPrices, setShowVinylPrices] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('home_library_show_vinyl_prices');
@@ -166,18 +175,38 @@ export default function App() {
     }
   }, [authFetch, authToken]);
 
+  // Fetch all board games from shared server database (requires auth)
+  const fetchGames = useCallback(async () => {
+    if (!authToken) return;
+    try {
+      const res = await authFetch('/api/games');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          setGames(data);
+        }
+      }
+    } catch (err) {
+      console.warn('Could not fetch board games from server:', err);
+    } finally {
+      setIsGamesLoading(false);
+    }
+  }, [authFetch, authToken]);
+
   useEffect(() => {
     if (authToken && currentUser) {
       fetchBooks();
       fetchVinyls();
+      fetchGames();
       // Auto-refresh every 8 seconds for real-time sync across devices
       const interval = setInterval(() => {
         fetchBooks();
         fetchVinyls();
+        fetchGames();
       }, 8000);
       return () => clearInterval(interval);
     }
-  }, [authToken, currentUser, fetchBooks, fetchVinyls]);
+  }, [authToken, currentUser, fetchBooks, fetchVinyls, fetchGames]);
 
   // Login handler
   const handleLoginSuccess = (token: string, user: AuthUser) => {
@@ -448,6 +477,72 @@ export default function App() {
     }
   };
 
+  // Board Games CRUD Operations
+  const handleAddGame = async (gameData: {
+    title: string;
+    minPlayers: number;
+    maxPlayers: number;
+    playingTime: number;
+    coverUrl?: string;
+    description?: string;
+  }) => {
+    try {
+      const res = await authFetch('/api/games', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(gameData),
+      });
+
+      if (res.ok) {
+        const created: Game = await res.json();
+        setGames((prev) => [created, ...prev]);
+        showToast(`Added "${created.title}" to games collection!`);
+      } else {
+        throw new Error('Failed to create game');
+      }
+    } catch (err) {
+      console.error('Add game error:', err);
+      showToast('Could not add game. Please try again.', 'info');
+    }
+  };
+
+  const handleSaveGame = async (id: string, updates: Partial<Game>) => {
+    try {
+      const res = await authFetch(`/api/games/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates),
+      });
+
+      if (res.ok) {
+        const updated: Game = await res.json();
+        setGames((prev) => prev.map((g) => (g.id === id ? updated : g)));
+        if (selectedGame && selectedGame.id === id) {
+          setSelectedGame(updated);
+        }
+        showToast(`Updated "${updated.title}"!`);
+      }
+    } catch (err) {
+      console.error('Update game error:', err);
+    }
+  };
+
+  const handleDeleteGame = async (id: string) => {
+    try {
+      const res = await authFetch(`/api/games/${id}`, {
+        method: 'DELETE',
+      });
+
+      if (res.ok) {
+        setGames((prev) => prev.filter((g) => g.id !== id));
+        setSelectedGame(null);
+        showToast('Board game deleted from collection.');
+      }
+    } catch (err) {
+      console.error('Delete game error:', err);
+    }
+  };
+
   // Counters for badges
   const dimaReadingCount = useMemo(
     () => books.filter((b) => b.dimaStatus === 'Reading Now').length,
@@ -497,6 +592,8 @@ export default function App() {
         onOpenQuickAdd={() => {
           if (currentTab === 'vinyls') {
             setIsAddVinylOpen(true);
+          } else if (currentTab === 'games') {
+            setIsAddGameOpen(true);
           } else {
             setIsQuickAddOpen(true);
           }
@@ -508,11 +605,12 @@ export default function App() {
         mashaReadingCount={mashaReadingCount}
         totalBooks={books.length}
         totalVinyls={vinyls.length}
+        totalGames={games.length}
       />
 
       {/* Main Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-5 sm:pt-6">
-        {/* Three Primary Views */}
+        {/* Primary Views */}
         {currentTab === 'library' && (
           <MasterLibrary
             books={books}
@@ -556,6 +654,17 @@ export default function App() {
             authToken={authToken}
             showPrices={showVinylPrices}
             onToggleShowPrices={handleToggleVinylPrices}
+          />
+        )}
+
+        {/* Board Games Module Shared View */}
+        {currentTab === 'games' && (
+          <GamesGallery
+            games={games}
+            isLoading={isGamesLoading}
+            onSelectGame={(g) => setSelectedGame(g)}
+            onOpenAddModal={() => setIsAddGameOpen(true)}
+            authToken={authToken}
           />
         )}
       </main>
@@ -622,6 +731,27 @@ export default function App() {
           isOpen={isAddVinylOpen}
           onClose={() => setIsAddVinylOpen(false)}
           onAddVinyl={handleAddVinyl}
+          authToken={authToken}
+        />
+      )}
+
+      {/* Board Game Detail Modal */}
+      {selectedGame && (
+        <GameDetailModal
+          game={selectedGame}
+          onClose={() => setSelectedGame(null)}
+          onSave={handleSaveGame}
+          onDelete={handleDeleteGame}
+          authToken={authToken}
+        />
+      )}
+
+      {/* Add Board Game Modal */}
+      {isAddGameOpen && (
+        <AddGameModal
+          isOpen={isAddGameOpen}
+          onClose={() => setIsAddGameOpen(false)}
+          onAddGame={handleAddGame}
           authToken={authToken}
         />
       )}

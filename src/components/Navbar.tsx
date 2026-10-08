@@ -1,10 +1,10 @@
 import React from 'react';
-import { BookOpen, User, Plus, Library, Shield, LogOut, Settings, Disc3 } from 'lucide-react';
+import { BookOpen, User, Plus, Library, Shield, LogOut, Settings, Disc3, Dices } from 'lucide-react';
 import { AuthUser } from '../types';
 
 interface NavbarProps {
-  currentTab: 'library' | 'dima' | 'masha' | 'vinyls';
-  onChangeTab: (tab: 'library' | 'dima' | 'masha' | 'vinyls') => void;
+  currentTab: 'library' | 'dima' | 'masha' | 'vinyls' | 'games';
+  onChangeTab: (tab: 'library' | 'dima' | 'masha' | 'vinyls' | 'games') => void;
   onOpenQuickAdd: () => void;
   onOpenBarcodeScan: () => void;
   onOpenAccessSettings: () => void;
@@ -13,6 +13,7 @@ interface NavbarProps {
   mashaReadingCount: number;
   totalBooks: number;
   totalVinyls?: number;
+  totalGames?: number;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -26,6 +27,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   mashaReadingCount,
   totalBooks,
   totalVinyls = 0,
+  totalGames = 0,
 }) => {
   return (
     <>
@@ -83,6 +85,25 @@ export const Navbar: React.FC<NavbarProps> = ({
               {totalVinyls > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-stone-900 text-amber-300 text-[10px] font-bold border border-amber-500/30">
                   {totalVinyls}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              id="desktop-nav-games"
+              onClick={() => onChangeTab('games')}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg transition-all cursor-pointer ${
+                currentTab === 'games'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'text-stone-300 hover:text-white hover:bg-stone-700/60'
+              }`}
+            >
+              <Dices className="w-4 h-4" />
+              <span>Games</span>
+              {totalGames > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-stone-900 text-amber-300 text-[10px] font-bold border border-amber-500/30">
+                  {totalGames}
                 </span>
               )}
             </button>
@@ -201,6 +222,21 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <Disc3 className="w-5 h-5 " />
             <span className="text-[10px] tracking-tight">Vinyls</span>
+          </button>
+
+          {/* Games Tab */}
+          <button
+            type="button"
+            id="mobile-nav-games"
+            onClick={() => onChangeTab('games')}
+            className={`flex flex-col items-center gap-0.5 py-1 px-2 rounded-xl transition-all ${
+              currentTab === 'games'
+                ? 'text-amber-400 font-bold'
+                : 'text-stone-400 hover:text-stone-200 font-medium'
+            }`}
+          >
+            <Dices className="w-5 h-5" />
+            <span className="text-[10px] tracking-tight">Games</span>
           </button>
 
           {/* Floating Action Quick Add in Center */}

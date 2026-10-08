@@ -42,3 +42,17 @@ export interface Vinyl {
 }
 
 export type VinylSortOption = 'artist_asc' | 'artist_desc' | 'title_asc' | 'price_desc' | 'price_asc' | 'recent';
+
+export interface Game {
+  id: string;
+  title: string;
+  minPlayers: number;
+  maxPlayers: number;
+  playingTime: number; // in minutes (average session)
+  coverUrl?: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type GameSortOption = 'title_asc' | 'title_desc' | 'time_asc' | 'time_desc' | 'players_asc' | 'players_desc' | 'recent';
