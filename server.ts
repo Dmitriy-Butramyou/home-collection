@@ -39,6 +39,12 @@ const PORT = 3000;
 
 app.use(express.json({ limit: '15mb' }));
 
+app.get('/favicon.ico', (_req: Request, res: Response) => {
+  res.sendFile(path.join(process.cwd(), 'public', 'favicon.svg'), {
+    headers: { 'Content-Type': 'image/svg+xml' },
+  });
+});
+
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DATA_FILE = path.join(DATA_DIR, 'library.json');
 const DATA_AUTH_FILE = path.join(DATA_DIR, 'auth.json');
