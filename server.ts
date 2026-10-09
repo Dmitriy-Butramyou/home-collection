@@ -1525,11 +1525,25 @@ app.post('/api/games', requireAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Title is required' });
     }
 
+    const minP = Number(minPlayers !== undefined ? minPlayers : 1);
+    const maxP = Number(maxPlayers !== undefined ? maxPlayers : 4);
+    if (isNaN(minP) || isNaN(maxP)) {
+      return res.status(400).json({ error: 'Player counts must be numbers' });
+    }
+    if (maxP < minP) {
+      return res.status(400).json({ error: 'Max players must be equal to or greater than min players' });
+    }
+
+    const time = Number(playingTime !== undefined ? playingTime : 30);
+    if (!Number.isInteger(time) || time <= 0) {
+      return res.status(400).json({ error: 'Average playing time must be an integer greater than 0' });
+    }
+
     const created = await addGame({
       title,
-      minPlayers,
-      maxPlayers,
-      playingTime,
+      minPlayers: minP,
+      maxPlayers: maxP,
+      playingTime: time,
       coverUrl,
       description,
     });

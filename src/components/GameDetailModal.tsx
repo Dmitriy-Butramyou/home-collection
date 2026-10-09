@@ -40,23 +40,25 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
 
   // Form edit states
   const [title, setTitle] = useState(game?.title || '');
-  const [minPlayers, setMinPlayers] = useState<number>(game?.minPlayers || 1);
-  const [maxPlayers, setMaxPlayers] = useState<number>(game?.maxPlayers || 4);
-  const [playingTime, setPlayingTime] = useState<number>(game?.playingTime || 30);
+  const [minPlayers, setMinPlayers] = useState<number | string>(game?.minPlayers ?? 1);
+  const [maxPlayers, setMaxPlayers] = useState<number | string>(game?.maxPlayers ?? 4);
+  const [playingTime, setPlayingTime] = useState<number | string>(game?.playingTime ?? 30);
   const [coverUrl, setCoverUrl] = useState(game?.coverUrl || '');
   const [description, setDescription] = useState(game?.description || '');
+  const [editError, setEditError] = useState<string | null>(null);
 
   useEffect(() => {
     if (game) {
       setTitle(game.title || '');
-      setMinPlayers(game.minPlayers || 1);
-      setMaxPlayers(game.maxPlayers || 4);
-      setPlayingTime(game.playingTime || 30);
+      setMinPlayers(game.minPlayers ?? 1);
+      setMaxPlayers(game.maxPlayers ?? 4);
+      setPlayingTime(game.playingTime ?? 30);
       setCoverUrl(game.coverUrl || '');
       setDescription(game.description || '');
       setIsEditing(false);
       setConfirmDelete(false);
       setSearchMsg(null);
+      setEditError(null);
     }
   }, [game]);
 
@@ -125,26 +127,45 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   const handleCancelEdit = () => {
     if (game) {
       setTitle(game.title || '');
-      setMinPlayers(game.minPlayers || 1);
-      setMaxPlayers(game.maxPlayers || 4);
-      setPlayingTime(game.playingTime || 30);
+      setMinPlayers(game.minPlayers ?? 1);
+      setMaxPlayers(game.maxPlayers ?? 4);
+      setPlayingTime(game.playingTime ?? 30);
       setCoverUrl(game.coverUrl || '');
       setDescription(game.description || '');
     }
+    setEditError(null);
     setIsEditing(false);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setEditError(null);
     if (!title.trim()) return;
+
+    const minP = Number(minPlayers);
+    const maxP = Number(maxPlayers);
+    if (isNaN(minP) || isNaN(maxP)) {
+      setEditError('Player counts must be numbers.');
+      return;
+    }
+    if (maxP < minP) {
+      setEditError('Maximum players must be equal to or greater than minimum players.');
+      return;
+    }
+
+    const timeNum = Number(playingTime);
+    if (!Number.isInteger(timeNum) || timeNum <= 0) {
+      setEditError('Average playing time must be an integer greater than 0.');
+      return;
+    }
 
     setIsSaving(true);
     try {
       await onSave(game.id, {
         title: title.trim(),
-        minPlayers: Math.max(1, Number(minPlayers) || 1),
-        maxPlayers: Math.max(Math.max(1, Number(minPlayers) || 1), Number(maxPlayers) || 1),
-        playingTime: Math.max(5, Number(playingTime) || 30),
+        minPlayers: minP,
+        maxPlayers: maxP,
+        playingTime: timeNum,
         coverUrl: coverUrl.trim(),
         description: description.trim(),
       });
@@ -337,10 +358,11 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                   </label>
                   <input
                     type="number"
-                    min={1}
-                    max={30}
                     value={minPlayers}
-                    onChange={(e) => setMinPlayers(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                    onChange={(e) => {
+                      setMinPlayers(e.target.value);
+                      setEditError(null);
+                    }}
                     className="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs font-semibold focus:ring-2 focus:ring-amber-500 outline-none text-stone-900 dark:text-stone-100"
                   />
                 </div>
@@ -351,10 +373,11 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                   </label>
                   <input
                     type="number"
-                    min={minPlayers}
-                    max={60}
                     value={maxPlayers}
-                    onChange={(e) => setMaxPlayers(Math.max(minPlayers, parseInt(e.target.value, 10) || minPlayers))}
+                    onChange={(e) => {
+                      setMaxPlayers(e.target.value);
+                      setEditError(null);
+                    }}
                     className="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs font-semibold focus:ring-2 focus:ring-amber-500 outline-none text-stone-900 dark:text-stone-100"
                   />
                 </div>
@@ -365,14 +388,22 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                   </label>
                   <input
                     type="number"
-                    min={5}
-                    step={5}
                     value={playingTime}
-                    onChange={(e) => setPlayingTime(Math.max(5, parseInt(e.target.value, 10) || 30))}
+                    onChange={(e) => {
+                      setPlayingTime(e.target.value);
+                      setEditError(null);
+                    }}
                     className="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs font-semibold focus:ring-2 focus:ring-amber-500 outline-none text-stone-900 dark:text-stone-100"
                   />
                 </div>
               </div>
+
+              {/* Edit Validation Error Banner */}
+              {editError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-400 text-xs font-medium">
+                  {editError}
+                </div>
+              )}
 
               {/* Cover Art Section */}
               <div className="space-y-2">

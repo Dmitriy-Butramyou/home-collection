@@ -293,9 +293,9 @@ export async function addGame(data: {
   const now = new Date().toISOString();
   const id = `game_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
-  const minP = Math.max(1, Number(data.minPlayers) || 1);
-  const maxP = Math.max(minP, Number(data.maxPlayers) || minP);
-  const time = Math.max(5, Number(data.playingTime) || 30);
+  const minP = data.minPlayers !== undefined && !isNaN(Number(data.minPlayers)) ? Number(data.minPlayers) : 1;
+  const maxP = data.maxPlayers !== undefined && !isNaN(Number(data.maxPlayers)) ? Math.max(minP, Number(data.maxPlayers)) : Math.max(minP, 4);
+  const time = data.playingTime !== undefined && !isNaN(Number(data.playingTime)) && Number(data.playingTime) > 0 ? Math.round(Number(data.playingTime)) : 30;
 
   const newGame: Game = {
     id,
@@ -333,16 +333,16 @@ export async function updateGame(
   const existing = list[index];
 
   const minP =
-    updates.minPlayers !== undefined
-      ? Math.max(1, Number(updates.minPlayers) || 1)
+    updates.minPlayers !== undefined && !isNaN(Number(updates.minPlayers))
+      ? Number(updates.minPlayers)
       : existing.minPlayers;
   const maxP =
-    updates.maxPlayers !== undefined
-      ? Math.max(minP, Number(updates.maxPlayers) || minP)
+    updates.maxPlayers !== undefined && !isNaN(Number(updates.maxPlayers))
+      ? Math.max(minP, Number(updates.maxPlayers))
       : Math.max(minP, existing.maxPlayers);
   const time =
-    updates.playingTime !== undefined
-      ? Math.max(5, Number(updates.playingTime) || 30)
+    updates.playingTime !== undefined && !isNaN(Number(updates.playingTime)) && Number(updates.playingTime) > 0
+      ? Math.round(Number(updates.playingTime))
       : existing.playingTime;
 
   const updated: Game = {

@@ -33,11 +33,12 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
   authToken,
 }) => {
   const [title, setTitle] = useState('');
-  const [minPlayers, setMinPlayers] = useState<number>(2);
-  const [maxPlayers, setMaxPlayers] = useState<number>(4);
-  const [playingTime, setPlayingTime] = useState<number>(45);
+  const [minPlayers, setMinPlayers] = useState<number | string>(1);
+  const [maxPlayers, setMaxPlayers] = useState<number | string>(4);
+  const [playingTime, setPlayingTime] = useState<number | string>(30);
   const [coverUrl, setCoverUrl] = useState('');
   const [description, setDescription] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [isSearchingOnline, setIsSearchingOnline] = useState(false);
   const [searchFeedback, setSearchFeedback] = useState<string | null>(null);
@@ -117,30 +118,48 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMessage(null);
     if (!title.trim()) return;
+
+    // Validation: maxPlayers >= minPlayers
+    const minP = Number(minPlayers);
+    const maxP = Number(maxPlayers);
+    if (isNaN(minP) || isNaN(maxP)) {
+      setErrorMessage('Player counts must be numbers.');
+      return;
+    }
+    if (maxP < minP) {
+      setErrorMessage('Maximum players must be equal to or greater than minimum players.');
+      return;
+    }
+
+    // Validation: average time should be int > 0
+    const timeNum = Number(playingTime);
+    if (!Number.isInteger(timeNum) || timeNum <= 0) {
+      setErrorMessage('Average playing time must be an integer greater than 0.');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
-      const minP = Math.max(1, Number(minPlayers) || 1);
-      const maxP = Math.max(minP, Number(maxPlayers) || minP);
-      const time = Math.max(5, Number(playingTime) || 30);
-
       await onAddGame({
         title: title.trim(),
         minPlayers: minP,
         maxPlayers: maxP,
-        playingTime: time,
+        playingTime: timeNum,
         coverUrl: coverUrl.trim() || undefined,
         description: description.trim() || undefined,
       });
 
-      // Reset
+      // Reset to requested defaults: min 1, max 4, average time 30
       setTitle('');
-      setMinPlayers(2);
+      setMinPlayers(1);
       setMaxPlayers(4);
-      setPlayingTime(45);
+      setPlayingTime(30);
       setCoverUrl('');
       setDescription('');
+      setErrorMessage(null);
+      setSearchFeedback(null);
       onClose();
     } finally {
       setIsSubmitting(false);
@@ -187,9 +206,9 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
               <GameCover
                 coverUrl={coverUrl}
                 title={title || 'Game Title'}
-                minPlayers={minPlayers}
-                maxPlayers={maxPlayers}
-                playingTime={playingTime}
+                minPlayers={Number(minPlayers) || 1}
+                maxPlayers={Number(maxPlayers) || 4}
+                playingTime={Number(playingTime) || 30}
               />
             </div>
 
@@ -251,10 +270,11 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
               <input
                 id="add-game-min-players"
                 type="number"
-                min={1}
-                max={30}
                 value={minPlayers}
-                onChange={(e) => setMinPlayers(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                onChange={(e) => {
+                  setMinPlayers(e.target.value);
+                  setErrorMessage(null);
+                }}
                 className="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs font-semibold focus:ring-2 focus:ring-amber-500 outline-none text-stone-900 dark:text-stone-100"
               />
             </div>
@@ -271,10 +291,11 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
               <input
                 id="add-game-max-players"
                 type="number"
-                min={minPlayers}
-                max={60}
                 value={maxPlayers}
-                onChange={(e) => setMaxPlayers(Math.max(minPlayers, parseInt(e.target.value, 10) || minPlayers))}
+                onChange={(e) => {
+                  setMaxPlayers(e.target.value);
+                  setErrorMessage(null);
+                }}
                 className="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs font-semibold focus:ring-2 focus:ring-amber-500 outline-none text-stone-900 dark:text-stone-100"
               />
             </div>
@@ -291,14 +312,22 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
               <input
                 id="add-game-playing-time"
                 type="number"
-                min={5}
-                step={5}
                 value={playingTime}
-                onChange={(e) => setPlayingTime(Math.max(5, parseInt(e.target.value, 10) || 30))}
+                onChange={(e) => {
+                  setPlayingTime(e.target.value);
+                  setErrorMessage(null);
+                }}
                 className="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs font-semibold focus:ring-2 focus:ring-amber-500 outline-none text-stone-900 dark:text-stone-100"
               />
             </div>
           </div>
+
+          {/* Validation Error Banner */}
+          {errorMessage && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-400 text-xs font-medium">
+              {errorMessage}
+            </div>
+          )}
 
           {/* Box Art Cover URL or Upload */}
           <div className="space-y-1.5">
