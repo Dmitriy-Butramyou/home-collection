@@ -23,6 +23,7 @@ interface BookDetailModalProps {
   onDelete: (id: string) => void;
   availableLanguages: string[];
   availableGenres: string[];
+  isGuest?: boolean;
 }
 
 const readingStatuses: ReadingStatus[] = ['Not Read', 'Reading Now', 'Finished'];
@@ -34,6 +35,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
   onDelete,
   availableLanguages,
   availableGenres,
+  isGuest = false,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [title, setTitle] = useState(book?.title || '');
@@ -205,7 +207,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {!isEditing && (
+            {!isEditing && !isGuest && (
               <button
                 type="button"
                 id="btn-edit-book-detail"
@@ -231,7 +233,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
 
         {/* Scrollable Modal Content */}
         <div className="overflow-y-auto p-6 flex-1">
-          {!isEditing ? (
+          {!isEditing || isGuest ? (
             /* VIEW MODE (Default on open) */
             <div className="flex flex-col md:flex-row gap-6 items-center md:items-start">
               {/* Left Column: Book Cover Display */}
@@ -246,8 +248,8 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
                   />
                 </div>
 
-                {/* Auto Cover Re-fetch Action if no image */}
-                {!book.coverUrl && (
+                {/* Auto Cover Re-fetch Action if no image (Owner Only) */}
+                {!book.coverUrl && !isGuest && (
                   <button
                     type="button"
                     onClick={async () => {
@@ -292,64 +294,66 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
                   </div>
                 </div>
 
-                {/* Reader Status Cards (Dima & Masha) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Dima Status Card */}
-                  <div
-                    className={`p-3.5 rounded-2xl border flex items-center gap-3 ${
-                      book.dimaStatus === 'Finished'
-                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200/70 dark:border-emerald-900/50'
-                        : book.dimaStatus === 'Reading Now'
-                        ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200/70 dark:border-amber-900/50'
-                        : 'bg-stone-100 dark:bg-stone-800/60 border-stone-200 dark:border-stone-700'
-                    }`}
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-amber-800 text-white flex items-center justify-center font-bold text-sm shrink-0">
-                      D
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
-                        Dima
-                      </p>
-                      <p className="text-sm font-extrabold text-stone-900 dark:text-stone-100 truncate">
-                        {book.dimaStatus || 'Not Read'}
-                      </p>
-                      {book.dimaStatus === 'Finished' && book.dimaDateFinished && (
-                        <p className="text-[10px] text-stone-400 mt-0.5">
-                          Finished: {book.dimaDateFinished}
+                {/* Reader Status Cards (Dima & Masha) - COMPLETELY REMOVED FOR GUEST */}
+                {!isGuest && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* Dima Status Card */}
+                    <div
+                      className={`p-3.5 rounded-2xl border flex items-center gap-3 ${
+                        book.dimaStatus === 'Finished'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200/70 dark:border-emerald-900/50'
+                          : book.dimaStatus === 'Reading Now'
+                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200/70 dark:border-amber-900/50'
+                          : 'bg-stone-100 dark:bg-stone-800/60 border-stone-200 dark:border-stone-700'
+                      }`}
+                    >
+                      <div className="w-10 h-10 rounded-xl bg-amber-800 text-white flex items-center justify-center font-bold text-sm shrink-0">
+                        D
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
+                          Dima
                         </p>
-                      )}
+                        <p className="text-sm font-extrabold text-stone-900 dark:text-stone-100 truncate">
+                          {book.dimaStatus || 'Not Read'}
+                        </p>
+                        {book.dimaStatus === 'Finished' && book.dimaDateFinished && (
+                          <p className="text-[10px] text-stone-400 mt-0.5">
+                            Finished: {book.dimaDateFinished}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  {/* Masha Status Card */}
-                  <div
-                    className={`p-3.5 rounded-2xl border flex items-center gap-3 ${
-                      book.mashaStatus === 'Finished'
-                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200/70 dark:border-emerald-900/50'
-                        : book.mashaStatus === 'Reading Now'
-                        ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200/70 dark:border-amber-900/50'
-                        : 'bg-stone-100 dark:bg-stone-800/60 border-stone-200 dark:border-stone-700'
-                    }`}
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-rose-700 text-white flex items-center justify-center font-bold text-sm shrink-0">
-                      M
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
-                        Masha
-                      </p>
-                      <p className="text-sm font-extrabold text-stone-900 dark:text-stone-100 truncate">
-                        {book.mashaStatus || 'Not Read'}
-                      </p>
-                      {book.mashaStatus === 'Finished' && book.mashaDateFinished && (
-                        <p className="text-[10px] text-stone-400 mt-0.5">
-                          Finished: {book.mashaDateFinished}
+                    {/* Masha Status Card */}
+                    <div
+                      className={`p-3.5 rounded-2xl border flex items-center gap-3 ${
+                        book.mashaStatus === 'Finished'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200/70 dark:border-emerald-900/50'
+                          : book.mashaStatus === 'Reading Now'
+                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200/70 dark:border-amber-900/50'
+                          : 'bg-stone-100 dark:bg-stone-800/60 border-stone-200 dark:border-stone-700'
+                      }`}
+                    >
+                      <div className="w-10 h-10 rounded-xl bg-rose-700 text-white flex items-center justify-center font-bold text-sm shrink-0">
+                        M
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
+                          Masha
                         </p>
-                      )}
+                        <p className="text-sm font-extrabold text-stone-900 dark:text-stone-100 truncate">
+                          {book.mashaStatus || 'Not Read'}
+                        </p>
+                        {book.mashaStatus === 'Finished' && book.mashaDateFinished && (
+                          <p className="text-[10px] text-stone-400 mt-0.5">
+                            Finished: {book.mashaDateFinished}
+                          </p>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
 
                 {/* Book Description */}
                 {book.description ? (
@@ -368,13 +372,15 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
                       <FileText className="w-3.5 h-3.5" />
                       <span>No description added yet</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsEditing(true)}
-                      className="text-xs text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300 font-semibold cursor-pointer"
-                    >
-                      + Add Description
-                    </button>
+                    {!isGuest && (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditing(true)}
+                        className="text-xs text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300 font-semibold cursor-pointer"
+                      >
+                        + Add Description
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -390,42 +396,44 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
                   </div>
                 )}
 
-                {/* Delete Record Area */}
-                <div className="pt-4 border-t border-stone-100 dark:border-stone-800 flex justify-end items-center">
-                  {showDeleteConfirm ? (
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-rose-600 dark:text-rose-400 font-medium">Delete book?</span>
+                {/* Delete Record Area (Owner Only) */}
+                {!isGuest && (
+                  <div className="pt-4 border-t border-stone-100 dark:border-stone-800 flex justify-end items-center">
+                    {showDeleteConfirm ? (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-rose-600 dark:text-rose-400 font-medium">Delete book?</span>
+                        <button
+                          type="button"
+                          id="btn-confirm-delete-book"
+                          onClick={() => {
+                            onDelete(book.id);
+                            onClose();
+                          }}
+                          className="px-3 py-1.5 text-xs font-bold bg-rose-600 text-white rounded-xl hover:bg-rose-700 cursor-pointer shadow-xs"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowDeleteConfirm(false)}
+                          className="px-2.5 py-1.5 text-xs font-semibold text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        id="btn-confirm-delete-book"
-                        onClick={() => {
-                          onDelete(book.id);
-                          onClose();
-                        }}
-                        className="px-3 py-1.5 text-xs font-bold bg-rose-600 text-white rounded-xl hover:bg-rose-700 cursor-pointer shadow-xs"
+                        id="btn-delete-book"
+                        onClick={() => setShowDeleteConfirm(true)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
                       >
-                        Confirm
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Book</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowDeleteConfirm(false)}
-                        className="px-2.5 py-1.5 text-xs font-semibold text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      id="btn-delete-book"
-                      onClick={() => setShowDeleteConfirm(true)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete Book</span>
-                    </button>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           ) : (

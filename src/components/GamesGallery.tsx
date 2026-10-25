@@ -24,6 +24,7 @@ interface GamesGalleryProps {
   onSelectGame: (game: Game) => void;
   onOpenAddModal: () => void;
   authToken: string;
+  isGuest?: boolean;
 }
 
 export const GamesGallery: React.FC<GamesGalleryProps> = ({
@@ -32,6 +33,7 @@ export const GamesGallery: React.FC<GamesGalleryProps> = ({
   onSelectGame,
   onOpenAddModal,
   authToken,
+  isGuest = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [playerFilter, setPlayerFilter] = useState<number | 'all'>('all');
@@ -179,34 +181,36 @@ export const GamesGallery: React.FC<GamesGalleryProps> = ({
             </p>
           </div>
 
-          {/* Quick Actions in Banner */}
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <button
-              type="button"
-              id="btn-export-games-csv"
-              onClick={handleExportCsv}
-              disabled={isExporting}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-800/90 hover:bg-stone-750 text-stone-200 text-xs font-bold border border-stone-700 transition-colors shadow-sm cursor-pointer disabled:opacity-50"
-              title="Export complete board games list to CSV"
-            >
-              {isExporting ? (
-                <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
-              ) : (
-                <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-              )}
-              <span>Export CSV</span>
-            </button>
+          {/* Quick Actions in Banner (Owner Only) */}
+          {!isGuest && (
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <button
+                type="button"
+                id="btn-export-games-csv"
+                onClick={handleExportCsv}
+                disabled={isExporting}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-800/90 hover:bg-stone-750 text-stone-200 text-xs font-bold border border-stone-700 transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                title="Export complete board games list to CSV"
+              >
+                {isExporting ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+                ) : (
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                )}
+                <span>Export CSV</span>
+              </button>
 
-            <button
-              type="button"
-              id="btn-add-board-game"
-              onClick={onOpenAddModal}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-lg transition-transform active:scale-95 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Game</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                id="btn-add-board-game"
+                onClick={onOpenAddModal}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-lg transition-transform active:scale-95 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Game</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* 3 Metric Cards */}
@@ -455,7 +459,7 @@ export const GamesGallery: React.FC<GamesGalleryProps> = ({
             >
               Clear Filters
             </button>
-          ) : (
+          ) : !isGuest ? (
             <button
               type="button"
               onClick={onOpenAddModal}
@@ -464,7 +468,7 @@ export const GamesGallery: React.FC<GamesGalleryProps> = ({
               <Plus className="w-4 h-4" />
               <span>Add First Board Game</span>
             </button>
-          )}
+          ) : null}
         </div>
       )}
 

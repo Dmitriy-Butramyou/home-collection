@@ -18,9 +18,17 @@ import { CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 
 const TOKEN_KEY = 'home_library_auth_token';
 
+function getStoredToken(): string | null {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   // Auth state
-  const [authToken, setAuthToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
+  const [authToken, setAuthToken] = useState<string | null>(getStoredToken);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [allowedProfiles, setAllowedProfiles] = useState<AuthUser[]>([
@@ -28,9 +36,12 @@ export default function App() {
     { id: 'masha', name: 'Masha', role: 'admin' },
   ]);
   const [isAccessControlOpen, setIsAccessControlOpen] = useState(false);
-  const [settingsInitialTab, setSettingsInitialTab] = useState<'users' | 'export' | 'change-pin' | 'add-user'>('users');
+  const [settingsInitialTab, setSettingsInitialTab] = useState<'users' | 'change-pin' | 'guest-pin'>('users');
 
-  const handleOpenSettings = (tab: 'users' | 'export' | 'change-pin' | 'add-user' = 'users') => {
+  const isGuest = currentUser?.role === 'guest';
+
+  const handleOpenSettings = (tab: 'users' | 'change-pin' | 'guest-pin' = 'users') => {
+    if (isGuest) return;
     setSettingsInitialTab(tab);
     setIsAccessControlOpen(true);
   };
@@ -39,6 +50,18 @@ export default function App() {
   const [books, setBooks] = useState<Book[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [currentTab, setCurrentTab] = useState<'library' | 'dima' | 'masha' | 'vinyls' | 'games'>('library');
+
+  // Guard against unauthorized guest navigation to Dima/Masha corners or settings
+  useEffect(() => {
+    if (isGuest) {
+      if (currentTab === 'dima' || currentTab === 'masha') {
+        setCurrentTab('library');
+      }
+      if (isAccessControlOpen) {
+        setIsAccessControlOpen(false);
+      }
+    }
+  }, [isGuest, currentTab, isAccessControlOpen]);
 
   // Vinyl collection state
   const [vinyls, setVinyls] = useState<Vinyl[]>([]);
@@ -93,7 +116,10 @@ export default function App() {
       const res = await fetch(url, { ...options, headers });
       if (res.status === 401) {
         // Token expired or invalid
-        localStorage.removeItem(TOKEN_KEY);
+        try {
+          sessionStorage.removeItem(TOKEN_KEY);
+          localStorage.removeItem(TOKEN_KEY);
+        } catch {}
         setAuthToken(null);
         setCurrentUser(null);
         throw new Error('Unauthorized');
@@ -118,14 +144,19 @@ export default function App() {
         }
         if (data.authenticated && data.user) {
           setCurrentUser(data.user);
-          // Set active tab to user's dashboard if entering first time
-          if (data.user.id === 'dima' || data.user.id === 'masha') {
+          // Set active tab to user's dashboard if entering first time as owner
+          if (data.user.role === 'guest') {
+            setCurrentTab('library');
+          } else if (data.user.id === 'dima' || data.user.id === 'masha') {
             setCurrentTab(data.user.id);
           }
         } else {
           setAuthToken(null);
           setCurrentUser(null);
-          localStorage.removeItem(TOKEN_KEY);
+          try {
+            sessionStorage.removeItem(TOKEN_KEY);
+            localStorage.removeItem(TOKEN_KEY);
+          } catch {}
         }
       }
     } catch (err) {
@@ -209,11 +240,20 @@ export default function App() {
   }, [authToken, currentUser, fetchBooks, fetchVinyls, fetchGames]);
 
   // Login handler
-  const handleLoginSuccess = (token: string, user: AuthUser) => {
-    localStorage.setItem(TOKEN_KEY, token);
+  const handleLoginSuccess = (token: string, user: AuthUser, rememberMe?: boolean) => {
+    try {
+      sessionStorage.setItem(TOKEN_KEY, token);
+      if (rememberMe) {
+        localStorage.setItem(TOKEN_KEY, token);
+      } else {
+        localStorage.removeItem(TOKEN_KEY);
+      }
+    } catch {}
     setAuthToken(token);
     setCurrentUser(user);
-    if (user.id === 'dima' || user.id === 'masha') {
+    if (user.role === 'guest') {
+      setCurrentTab('library');
+    } else if (user.id === 'dima' || user.id === 'masha') {
       setCurrentTab(user.id);
     } else {
       setCurrentTab('library');
@@ -233,11 +273,15 @@ export default function App() {
     } catch {
       // ignore
     } finally {
-      localStorage.removeItem(TOKEN_KEY);
+      try {
+        sessionStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(TOKEN_KEY);
+      } catch {}
       setAuthToken(null);
       setCurrentUser(null);
       setIsAccessControlOpen(false);
-      showToast('Library locked.', 'info');
+      setCurrentTab('library');
+      showToast('Session ended. Library locked.', 'info');
     }
   };
 
@@ -590,6 +634,7 @@ export default function App() {
         currentTab={currentTab}
         onChangeTab={setCurrentTab}
         onOpenQuickAdd={() => {
+          if (isGuest) return;
           if (currentTab === 'vinyls') {
             setIsAddVinylOpen(true);
           } else if (currentTab === 'games') {
@@ -598,8 +643,11 @@ export default function App() {
             setIsQuickAddOpen(true);
           }
         }}
-        onOpenBarcodeScan={() => setIsBarcodeOpen(true)}
+        onOpenBarcodeScan={() => {
+          if (!isGuest) setIsBarcodeOpen(true);
+        }}
         onOpenAccessSettings={() => handleOpenSettings('users')}
+        onLogout={handleLogout}
         currentUser={currentUser}
         dimaReadingCount={dimaReadingCount}
         mashaReadingCount={mashaReadingCount}
@@ -621,6 +669,8 @@ export default function App() {
             onOpenSettings={handleOpenSettings}
             availableLanguages={availableLanguages}
             availableGenres={availableGenres}
+            isGuest={isGuest}
+            authToken={authToken || ''}
           />
         )}
 
@@ -654,6 +704,7 @@ export default function App() {
             authToken={authToken}
             showPrices={showVinylPrices}
             onToggleShowPrices={handleToggleVinylPrices}
+            isGuest={isGuest}
           />
         )}
 
@@ -665,6 +716,7 @@ export default function App() {
             onSelectGame={(g) => setSelectedGame(g)}
             onOpenAddModal={() => setIsAddGameOpen(true)}
             authToken={authToken}
+            isGuest={isGuest}
           />
         )}
       </main>
@@ -686,6 +738,7 @@ export default function App() {
           onDelete={handleDeleteBook}
           availableLanguages={availableLanguages}
           availableGenres={availableGenres}
+          isGuest={isGuest}
         />
       )}
 
@@ -722,6 +775,7 @@ export default function App() {
           onDelete={handleDeleteVinyl}
           authToken={authToken}
           showPrices={showVinylPrices}
+          isGuest={isGuest}
         />
       )}
 
@@ -743,6 +797,7 @@ export default function App() {
           onSave={handleSaveGame}
           onDelete={handleDeleteGame}
           authToken={authToken}
+          isGuest={isGuest}
         />
       )}
 

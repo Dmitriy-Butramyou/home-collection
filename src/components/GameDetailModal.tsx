@@ -22,6 +22,7 @@ interface GameDetailModalProps {
   onSave: (id: string, updates: Partial<Game>) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   authToken: string;
+  isGuest?: boolean;
 }
 
 export const GameDetailModal: React.FC<GameDetailModalProps> = ({
@@ -30,6 +31,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   onSave,
   onDelete,
   authToken,
+  isGuest = false,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -215,7 +217,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {!isEditing && (
+            {!isGuest && !isEditing && (
               <button
                 type="button"
                 id="btn-edit-game-detail"
@@ -320,17 +322,19 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                 </div>
 
                 {/* Delete Record Area */}
-                <div className="pt-4 border-t border-stone-100 dark:border-stone-800 flex justify-end items-center">
-                  <button
-                    type="button"
-                    onClick={handleDelete}
-                    disabled={isDeleting}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{confirmDelete ? 'Click again to confirm delete' : 'Delete Game'}</span>
-                  </button>
-                </div>
+                {!isGuest && (
+                  <div className="pt-4 border-t border-stone-100 dark:border-stone-800 flex justify-end items-center">
+                    <button
+                      type="button"
+                      onClick={handleDelete}
+                      disabled={isDeleting}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{confirmDelete ? 'Click again to confirm delete' : 'Delete Game'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ) : (

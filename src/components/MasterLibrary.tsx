@@ -15,6 +15,7 @@ import {
   X,
   Sparkles,
   FileSpreadsheet,
+  Loader2,
 } from 'lucide-react';
 
 interface MasterLibraryProps {
@@ -23,9 +24,11 @@ interface MasterLibraryProps {
   onUpdateStatus: (bookId: string, user: 'dima' | 'masha', newStatus: ReadingStatus) => void;
   onOpenQuickAdd: () => void;
   onOpenBarcodeScan: () => void;
-  onOpenSettings?: (tab?: 'users' | 'export' | 'change-pin' | 'add-user') => void;
+  onOpenSettings?: (tab?: 'users' | 'change-pin' | 'guest-pin') => void;
   availableLanguages: string[];
   availableGenres: string[];
+  isGuest?: boolean;
+  authToken?: string;
 }
 
 export const MasterLibrary: React.FC<MasterLibraryProps> = ({
@@ -37,8 +40,38 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
   onOpenSettings,
   availableLanguages,
   availableGenres,
+  isGuest = false,
+  authToken = '',
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [isExporting, setIsExporting] = useState(false);
+
+  // Handle Export CSV directly from server (same as Vinyl & Games export)
+  const handleExportCsv = async () => {
+    setIsExporting(true);
+    try {
+      const res = await fetch('/api/books/export-csv', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const today = new Date().toISOString().split('T')[0];
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `home_library_${today}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+      }
+    } catch (err) {
+      console.error('Failed to export books CSV:', err);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   // Primary sort by Author (Alphabetical) as requested in specification
   const [sortBy, setSortBy] = useState<SortByOption>('author_asc');
   const [groupBy, setGroupBy] = useState<GroupByOption>('none');
@@ -93,13 +126,13 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
         }
       }
 
-      // Dima status filter
-      if (selectedDimaStatus !== 'all' && book.dimaStatus !== selectedDimaStatus) {
+      // Dima status filter (Owner only)
+      if (!isGuest && selectedDimaStatus !== 'all' && book.dimaStatus !== selectedDimaStatus) {
         return false;
       }
 
-      // Masha status filter
-      if (selectedMashaStatus !== 'all' && book.mashaStatus !== selectedMashaStatus) {
+      // Masha status filter (Owner only)
+      if (!isGuest && selectedMashaStatus !== 'all' && book.mashaStatus !== selectedMashaStatus) {
         return false;
       }
 
@@ -135,6 +168,7 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
     selectedDimaStatus,
     selectedMashaStatus,
     sortBy,
+    isGuest,
   ]);
 
   // Grouping logic (by Language or Genre)
@@ -168,8 +202,7 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
   const hasActiveFilters =
     selectedLanguage !== 'all' ||
     selectedGenre !== 'all' ||
-    selectedDimaStatus !== 'all' ||
-    selectedMashaStatus !== 'all';
+    (!isGuest && (selectedDimaStatus !== 'all' || selectedMashaStatus !== 'all'));
 
   const clearFilters = () => {
     setSelectedLanguage('all');
@@ -200,47 +233,52 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
             </p>
           </div>
 
-          {/* Quick Actions in Banner */}
-          <div className="flex items-center gap-2.5 flex-wrap">
-            {onOpenSettings && (
+          {/* Quick Actions in Banner (Owner Only) */}
+          {!isGuest && (
+            <div className="flex items-center gap-2.5 flex-wrap">
               <button
                 type="button"
                 id="btn-library-export-csv"
-                onClick={() => onOpenSettings('export')}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-800/90 hover:bg-stone-750 text-stone-200 text-xs font-bold border border-stone-700 transition-colors shadow-sm cursor-pointer active:scale-95"
-                title="Get current data from DB and export as CSV"
+                onClick={handleExportCsv}
+                disabled={isExporting}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-800/90 hover:bg-stone-750 text-stone-200 text-xs font-bold border border-stone-700 transition-colors shadow-sm cursor-pointer disabled:opacity-50 active:scale-95"
+                title="Export complete books library to CSV"
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                {isExporting ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+                ) : (
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                )}
                 <span>Export CSV</span>
               </button>
-            )}
 
-            <button
-              type="button"
-              id="btn-scan-isbn-header"
-              onClick={onOpenBarcodeScan}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-800/90 hover:bg-stone-750 text-stone-200 text-xs font-bold border border-stone-700 transition-colors shadow-sm cursor-pointer active:scale-95"
-              title="Scan physical book barcode with phone camera"
-            >
-              <Barcode className="w-4 h-4 text-amber-400" />
-              <span>Scan ISBN</span>
-            </button>
+              <button
+                type="button"
+                id="btn-scan-isbn-header"
+                onClick={onOpenBarcodeScan}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-800/90 hover:bg-stone-750 text-stone-200 text-xs font-bold border border-stone-700 transition-colors shadow-sm cursor-pointer active:scale-95"
+                title="Scan physical book barcode with phone camera"
+              >
+                <Barcode className="w-4 h-4 text-amber-400" />
+                <span>Scan ISBN</span>
+              </button>
 
-            <button
-              type="button"
-              id="btn-quick-add-header"
-              onClick={onOpenQuickAdd}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-lg transition-transform active:scale-95 cursor-pointer"
-              title="Quick Add: only Title and Author needed"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Book</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                id="btn-quick-add-header"
+                onClick={onOpenQuickAdd}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-lg transition-transform active:scale-95 cursor-pointer"
+                title="Quick Add: only Title and Author needed"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Book</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* 2 Metric Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-6 pt-6 border-t border-stone-800/80">
+        {/* Metric Summary Cards: Currently Reading hidden for Guests */}
+        <div className={`grid ${isGuest ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'} gap-3.5 mt-6 pt-6 border-t border-stone-800/80`}>
           {/* Collection Size */}
           <div className="p-4 rounded-2xl bg-stone-950/60 backdrop-blur-md border border-stone-800/70">
             <div className="flex items-center justify-between text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">
@@ -255,19 +293,21 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
             </p>
           </div>
 
-          {/* Currently Reading */}
-          <div className="p-4 rounded-2xl bg-stone-950/60 backdrop-blur-md border border-stone-800/70">
-            <div className="flex items-center justify-between text-xs font-semibold text-amber-400/90 uppercase tracking-wider mb-1">
-              <span>Currently Reading</span>
-              <BookOpen className="w-4 h-4 text-amber-400" />
+          {/* Currently Reading (Owner Only) */}
+          {!isGuest && (
+            <div className="p-4 rounded-2xl bg-stone-950/60 backdrop-blur-md border border-stone-800/70">
+              <div className="flex items-center justify-between text-xs font-semibold text-amber-400/90 uppercase tracking-wider mb-1">
+                <span>Currently Reading</span>
+                <BookOpen className="w-4 h-4 text-amber-400" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+                {stats.readingNow} <span className="text-sm font-normal text-stone-400">Active</span>
+              </div>
+              <p className="text-[11px] text-stone-400 mt-1">
+                {stats.dimaReading} Dima · {stats.mashaReading} Masha reading now
+              </p>
             </div>
-            <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              {stats.readingNow} <span className="text-sm font-normal text-stone-400">Active</span>
-            </div>
-            <p className="text-[11px] text-stone-400 mt-1">
-              {stats.dimaReading} Dima · {stats.mashaReading} Masha reading now
-            </p>
-          </div>
+          )}
         </div>
       </div>
 
@@ -390,7 +430,7 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
 
         {/* Collapsible Filter Bar */}
         {showFilterDrawer && (
-          <div className="pt-3 border-t border-stone-100 dark:border-stone-800 grid grid-cols-2 sm:grid-cols-4 gap-2.5 animate-in fade-in">
+          <div className={`pt-3 border-t border-stone-100 dark:border-stone-800 grid ${isGuest ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'} gap-2.5 animate-in fade-in`}>
             {/* Language filter */}
             <div>
               <label htmlFor="filter-language" className="block text-[10px] font-bold text-stone-500 uppercase tracking-wider mb-1">
@@ -428,48 +468,52 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
               </select>
             </div>
 
-            {/* Dima status filter */}
-            <div>
-              <label htmlFor="filter-dima-status" className="block text-[10px] font-bold text-amber-700 uppercase tracking-wider mb-1">
-                Dima Status
-              </label>
-              <select
-                id="filter-dima-status"
-                value={selectedDimaStatus}
-                onChange={(e) => setSelectedDimaStatus(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-lg"
-              >
-                <option value="all">Any Status</option>
-                <option value="Not Read">Not Read</option>
-                <option value="Reading Now">Reading Now</option>
-                <option value="Finished">Finished</option>
-              </select>
-            </div>
+            {/* Dima status filter (Owner Only) */}
+            {!isGuest && (
+              <div>
+                <label htmlFor="filter-dima-status" className="block text-[10px] font-bold text-amber-700 uppercase tracking-wider mb-1">
+                  Dima Status
+                </label>
+                <select
+                  id="filter-dima-status"
+                  value={selectedDimaStatus}
+                  onChange={(e) => setSelectedDimaStatus(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-lg"
+                >
+                  <option value="all">Any Status</option>
+                  <option value="Not Read">Not Read</option>
+                  <option value="Reading Now">Reading Now</option>
+                  <option value="Finished">Finished</option>
+                </select>
+              </div>
+            )}
 
-            {/* Masha status filter */}
-            <div>
-              <label htmlFor="filter-masha-status" className="block text-[10px] font-bold text-rose-700 uppercase tracking-wider mb-1">
-                Masha Status
-              </label>
-              <select
-                id="filter-masha-status"
-                value={selectedMashaStatus}
-                onChange={(e) => setSelectedMashaStatus(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-lg"
-              >
-                <option value="all">Any Status</option>
-                <option value="Not Read">Not Read</option>
-                <option value="Reading Now">Reading Now</option>
-                <option value="Finished">Finished</option>
-              </select>
-            </div>
+            {/* Masha status filter (Owner Only) */}
+            {!isGuest && (
+              <div>
+                <label htmlFor="filter-masha-status" className="block text-[10px] font-bold text-rose-700 uppercase tracking-wider mb-1">
+                  Masha Status
+                </label>
+                <select
+                  id="filter-masha-status"
+                  value={selectedMashaStatus}
+                  onChange={(e) => setSelectedMashaStatus(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-lg"
+                >
+                  <option value="all">Any Status</option>
+                  <option value="Not Read">Not Read</option>
+                  <option value="Reading Now">Reading Now</option>
+                  <option value="Finished">Finished</option>
+                </select>
+              </div>
+            )}
 
             {hasActiveFilters && (
-              <div className="col-span-2 sm:col-span-4 flex justify-end">
+              <div className={`${isGuest ? 'col-span-2' : 'col-span-2 sm:col-span-4'} flex justify-end`}>
                 <button
                   type="button"
                   onClick={clearFilters}
-                  className="text-xs text-rose-600 hover:text-rose-800 font-semibold underline"
+                  className="text-xs text-rose-600 hover:text-rose-800 font-semibold underline cursor-pointer"
                 >
                   Clear all filters
                 </button>
@@ -531,6 +575,7 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
                       onUpdateStatus={onUpdateStatus}
                       activeUserContext="all"
                       viewMode="grid"
+                      isGuest={isGuest}
                     />
                   ))}
                 </div>
@@ -544,6 +589,7 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
                       onUpdateStatus={onUpdateStatus}
                       activeUserContext="all"
                       viewMode="list"
+                      isGuest={isGuest}
                     />
                   ))}
                 </div>
@@ -563,6 +609,7 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
                 onUpdateStatus={onUpdateStatus}
                 activeUserContext="all"
                 viewMode="grid"
+                isGuest={isGuest}
               />
             ))}
           </div>
@@ -576,6 +623,7 @@ export const MasterLibrary: React.FC<MasterLibraryProps> = ({
                 onUpdateStatus={onUpdateStatus}
                 activeUserContext="all"
                 viewMode="list"
+                isGuest={isGuest}
               />
             ))}
           </div>

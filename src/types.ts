@@ -6,8 +6,8 @@ export interface Book {
   genre: string;
   coverUrl?: string;
   description?: string;
-  dimaStatus: ReadingStatus;
-  mashaStatus: ReadingStatus;
+  dimaStatus?: ReadingStatus;
+  mashaStatus?: ReadingStatus;
   dimaDateFinished?: string;
   mashaDateFinished?: string;
   isbn?: string;
@@ -27,7 +27,7 @@ export type ViewMode = 'grid' | 'list';
 export interface AuthUser {
   id: string;
   name: string;
-  role: 'admin' | 'member';
+  role: 'admin' | 'member' | 'guest';
 }
 
 export interface Vinyl {

@@ -9,6 +9,7 @@ interface BookCardProps {
   onUpdateStatus?: (bookId: string, user: 'dima' | 'masha', newStatus: ReadingStatus) => void;
   activeUserContext?: 'all' | 'dima' | 'masha';
   viewMode?: 'grid' | 'list';
+  isGuest?: boolean;
 }
 
 const statusConfig: Record<ReadingStatus, { label: string; bg: string; text: string; icon: React.FC<{ className?: string }> }> = {
@@ -38,6 +39,7 @@ export const BookCard: React.FC<BookCardProps> = ({
   onUpdateStatus,
   activeUserContext = 'all',
   viewMode = 'grid',
+  isGuest = false,
 }) => {
   const handleQuickCycleStatus = (
     e: React.MouseEvent,
@@ -87,34 +89,36 @@ export const BookCard: React.FC<BookCardProps> = ({
           </div>
         </div>
 
-        {/* User Status Pills */}
-        <div className="flex items-center gap-2 shrink-0">
-          {(activeUserContext === 'all' || activeUserContext === 'dima') && (
-            <button
-              type="button"
-              id={`btn-dima-status-${book.id}`}
-              onClick={(e) => handleQuickCycleStatus(e, 'dima', book.dimaStatus)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-transform active:scale-95 ${dimaCfg.bg} ${dimaCfg.text}`}
-              title="Click to cycle status: Not Read → Reading Now → Finished"
-            >
-              <span className="font-medium opacity-70">D:</span>
-              <span>{dimaCfg.label}</span>
-            </button>
-          )}
+        {/* User Status Pills (Owner Only) */}
+        {!isGuest && (
+          <div className="flex items-center gap-2 shrink-0">
+            {(activeUserContext === 'all' || activeUserContext === 'dima') && (
+              <button
+                type="button"
+                id={`btn-dima-status-${book.id}`}
+                onClick={(e) => handleQuickCycleStatus(e, 'dima', book.dimaStatus || 'Not Read')}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-transform active:scale-95 ${dimaCfg.bg} ${dimaCfg.text}`}
+                title="Click to cycle status: Not Read → Reading Now → Finished"
+              >
+                <span className="font-medium opacity-70">D:</span>
+                <span>{dimaCfg.label}</span>
+              </button>
+            )}
 
-          {(activeUserContext === 'all' || activeUserContext === 'masha') && (
-            <button
-              type="button"
-              id={`btn-masha-status-${book.id}`}
-              onClick={(e) => handleQuickCycleStatus(e, 'masha', book.mashaStatus)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-transform active:scale-95 ${mashaCfg.bg} ${mashaCfg.text}`}
-              title="Click to cycle status: Not Read → Reading Now → Finished"
-            >
-              <span className="font-medium opacity-70">M:</span>
-              <span>{mashaCfg.label}</span>
-            </button>
-          )}
-        </div>
+            {(activeUserContext === 'all' || activeUserContext === 'masha') && (
+              <button
+                type="button"
+                id={`btn-masha-status-${book.id}`}
+                onClick={(e) => handleQuickCycleStatus(e, 'masha', book.mashaStatus || 'Not Read')}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-transform active:scale-95 ${mashaCfg.bg} ${mashaCfg.text}`}
+                title="Click to cycle status: Not Read → Reading Now → Finished"
+              >
+                <span className="font-medium opacity-70">M:</span>
+                <span>{mashaCfg.label}</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -153,54 +157,56 @@ export const BookCard: React.FC<BookCardProps> = ({
         </p>
       </div>
 
-      {/* Interactive Status Controls for Dima & Masha */}
-      <div className="pt-2.5 border-t border-stone-100 dark:border-stone-800/80 space-y-1.5">
-        {(activeUserContext === 'all' || activeUserContext === 'dima') && (
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-stone-500 dark:text-stone-400 font-medium">Dima:</span>
-            <button
-              type="button"
-              id={`card-dima-status-${book.id}`}
-              onClick={(e) => handleQuickCycleStatus(e, 'dima', book.dimaStatus)}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold transition-transform active:scale-95 ${dimaCfg.bg} ${dimaCfg.text}`}
-              title="Click to cycle status"
-            >
-              <dimaCfg.icon className="w-3 h-3" />
-              <span>{dimaCfg.label}</span>
-            </button>
-          </div>
-        )}
+      {/* Interactive Status Controls for Dima & Masha (Owner Only) */}
+      {!isGuest && (
+        <div className="pt-2.5 border-t border-stone-100 dark:border-stone-800/80 space-y-1.5">
+          {(activeUserContext === 'all' || activeUserContext === 'dima') && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-stone-500 dark:text-stone-400 font-medium">Dima:</span>
+              <button
+                type="button"
+                id={`card-dima-status-${book.id}`}
+                onClick={(e) => handleQuickCycleStatus(e, 'dima', book.dimaStatus || 'Not Read')}
+                className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold transition-transform active:scale-95 ${dimaCfg.bg} ${dimaCfg.text}`}
+                title="Click to cycle status"
+              >
+                <dimaCfg.icon className="w-3 h-3" />
+                <span>{dimaCfg.label}</span>
+              </button>
+            </div>
+          )}
 
-        {book.dimaStatus === 'Finished' && book.dimaDateFinished && activeUserContext === 'dima' && (
-          <div className="flex items-center gap-1 text-[10px] text-stone-400 justify-end">
-            <Calendar className="w-3 h-3" />
-            <span>Finished: {book.dimaDateFinished}</span>
-          </div>
-        )}
+          {book.dimaStatus === 'Finished' && book.dimaDateFinished && activeUserContext === 'dima' && (
+            <div className="flex items-center gap-1 text-[10px] text-stone-400 justify-end">
+              <Calendar className="w-3 h-3" />
+              <span>Finished: {book.dimaDateFinished}</span>
+            </div>
+          )}
 
-        {(activeUserContext === 'all' || activeUserContext === 'masha') && (
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-stone-500 dark:text-stone-400 font-medium">Masha:</span>
-            <button
-              type="button"
-              id={`card-masha-status-${book.id}`}
-              onClick={(e) => handleQuickCycleStatus(e, 'masha', book.mashaStatus)}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold transition-transform active:scale-95 ${mashaCfg.bg} ${mashaCfg.text}`}
-              title="Click to cycle status"
-            >
-              <mashaCfg.icon className="w-3 h-3" />
-              <span>{mashaCfg.label}</span>
-            </button>
-          </div>
-        )}
+          {(activeUserContext === 'all' || activeUserContext === 'masha') && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-stone-500 dark:text-stone-400 font-medium">Masha:</span>
+              <button
+                type="button"
+                id={`card-masha-status-${book.id}`}
+                onClick={(e) => handleQuickCycleStatus(e, 'masha', book.mashaStatus || 'Not Read')}
+                className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold transition-transform active:scale-95 ${mashaCfg.bg} ${mashaCfg.text}`}
+                title="Click to cycle status"
+              >
+                <mashaCfg.icon className="w-3 h-3" />
+                <span>{mashaCfg.label}</span>
+              </button>
+            </div>
+          )}
 
-        {book.mashaStatus === 'Finished' && book.mashaDateFinished && activeUserContext === 'masha' && (
-          <div className="flex items-center gap-1 text-[10px] text-stone-400 justify-end">
-            <Calendar className="w-3 h-3" />
-            <span>Finished: {book.mashaDateFinished}</span>
-          </div>
-        )}
-      </div>
+          {book.mashaStatus === 'Finished' && book.mashaDateFinished && activeUserContext === 'masha' && (
+            <div className="flex items-center gap-1 text-[10px] text-stone-400 justify-end">
+              <Calendar className="w-3 h-3" />
+              <span>Finished: {book.mashaDateFinished}</span>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

@@ -23,6 +23,7 @@ interface VinylDetailModalProps {
   onDelete: (id: string) => Promise<void>;
   authToken: string;
   showPrices?: boolean;
+  isGuest?: boolean;
 }
 
 export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
@@ -32,6 +33,7 @@ export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
   onDelete,
   authToken,
   showPrices = false,
+  isGuest = false,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -161,7 +163,7 @@ export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {!isEditing && (
+            {!isEditing && !isGuest && (
               <button
                 type="button"
                 onClick={() => setIsEditing(true)}
@@ -185,7 +187,7 @@ export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
 
         {/* Scrollable content */}
         <div className="overflow-y-auto p-6 flex-1">
-          {!isEditing ? (
+          {!isEditing || isGuest ? (
             /* VIEW MODE */
             <div className="flex flex-col md:flex-row gap-6 items-center md:items-start">
               {/* Large Square Artwork */}
@@ -210,21 +212,23 @@ export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
                 </div>
 
                 {/* Info Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Price Paid Card */}
-                  <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/50 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-amber-600/20 text-amber-700 dark:text-amber-400 flex items-center justify-center flex-shrink-0">
-                      <Tag className="w-5 h-5" />
+                <div className={`grid ${isGuest ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'} gap-3`}>
+                  {/* Price Paid Card (Owner Only) */}
+                  {!isGuest && (
+                    <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/50 flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-amber-600/20 text-amber-700 dark:text-amber-400 flex items-center justify-center flex-shrink-0">
+                        <Tag className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-bold text-amber-900/70 dark:text-amber-300 uppercase tracking-wider">
+                          Purchase Cost
+                        </p>
+                        <p className="text-lg font-extrabold text-amber-950 dark:text-amber-200">
+                          {formattedPrice}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-[11px] font-bold text-amber-900/70 dark:text-amber-300 uppercase tracking-wider">
-                        Purchase Cost
-                      </p>
-                      <p className="text-lg font-extrabold text-amber-950 dark:text-amber-200">
-                        {formattedPrice}
-                      </p>
-                    </div>
-                  </div>
+                  )}
 
                   {/* Date Added Card */}
                   <div className="p-3.5 rounded-2xl bg-stone-100 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 flex items-center gap-3">
@@ -242,8 +246,8 @@ export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
                   </div>
                 </div>
 
-                {/* Auto Cover Re-fetch Action */}
-                {!vinyl.coverUrl && (
+                {/* Auto Cover Re-fetch Action (Owner Only) */}
+                {!vinyl.coverUrl && !isGuest && (
                   <button
                     type="button"
                     onClick={async () => {
@@ -257,18 +261,20 @@ export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
                   </button>
                 )}
 
-                {/* Delete Record Area */}
-                <div className="pt-4 border-t border-stone-100 dark:border-stone-800 flex justify-end items-center">
-                  <button
-                    type="button"
-                    onClick={handleDelete}
-                    disabled={isDeleting}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{confirmDelete ? 'Click again to confirm delete' : 'Delete Record'}</span>
-                  </button>
-                </div>
+                {/* Delete Record Area (Owner Only) */}
+                {!isGuest && (
+                  <div className="pt-4 border-t border-stone-100 dark:border-stone-800 flex justify-end items-center">
+                    <button
+                      type="button"
+                      onClick={handleDelete}
+                      disabled={isDeleting}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{confirmDelete ? 'Click again to confirm delete' : 'Delete Record'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ) : (

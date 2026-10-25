@@ -24,6 +24,7 @@ interface VinylGalleryProps {
   authToken: string;
   showPrices?: boolean;
   onToggleShowPrices?: () => void;
+  isGuest?: boolean;
 }
 
 export const VinylGallery: React.FC<VinylGalleryProps> = ({
@@ -34,6 +35,7 @@ export const VinylGallery: React.FC<VinylGalleryProps> = ({
   authToken,
   showPrices: showPricesProp,
   onToggleShowPrices: onToggleShowPricesProp,
+  isGuest = false,
 }) => {
   const [internalShowPrices, setInternalShowPrices] = useState<boolean>(() => {
     try {
@@ -164,115 +166,135 @@ export const VinylGallery: React.FC<VinylGalleryProps> = ({
               Vinyl Records
             </h1>
             <p className="text-sm text-stone-300 max-w-xl">
-              Track physical vinyl pressings, album artwork, and total financial investment in the shared family collection.
+              Track physical vinyl pressings, album artwork in the shared family collection.
             </p>
           </div>
 
-          {/* Quick Actions in Banner */}
-          <div className="flex items-center gap-2.5 flex-wrap">
-            {/* Show / Hide Prices Toggle */}
-            <button
-              type="button"
-              id="btn-toggle-vinyl-prices"
-              onClick={handleTogglePrices}
-              className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-colors shadow-sm cursor-pointer ${
-                showPrices
-                  ? 'bg-amber-500/20 text-amber-200 border-amber-500/40 hover:bg-amber-500/30'
-                  : 'bg-stone-800/90 text-stone-300 border-stone-700 hover:bg-stone-750 hover:text-white'
-              }`}
-              title={showPrices ? 'Hide prices across vinyls and stats' : 'Show prices across vinyls and stats'}
-            >
-              {showPrices ? (
-                <>
-                  <EyeOff className="w-4 h-4 text-amber-300" />
-                  <span>Hide Prices</span>
-                </>
-              ) : (
-                <>
-                  <Eye className="w-4 h-4 text-stone-400" />
-                  <span>Show Prices</span>
-                </>
-              )}
-            </button>
+          {/* Quick Actions in Banner (Owner Only) */}
+          {!isGuest && (
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {/* Show / Hide Prices Toggle */}
+              <button
+                type="button"
+                id="btn-toggle-vinyl-prices"
+                onClick={handleTogglePrices}
+                className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-colors shadow-sm cursor-pointer ${
+                  showPrices
+                    ? 'bg-amber-500/20 text-amber-200 border-amber-500/40 hover:bg-amber-500/30'
+                    : 'bg-stone-800/90 text-stone-300 border-stone-700 hover:bg-stone-750 hover:text-white'
+                }`}
+                title={showPrices ? 'Hide prices across vinyls and stats' : 'Show prices across vinyls and stats'}
+              >
+                {showPrices ? (
+                  <>
+                    <EyeOff className="w-4 h-4 text-amber-300" />
+                    <span>Hide Prices</span>
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-4 h-4 text-stone-400" />
+                    <span>Show Prices</span>
+                  </>
+                )}
+              </button>
 
-            <button
-              type="button"
-              id="btn-export-vinyls-csv"
-              onClick={handleExportCsv}
-              disabled={isExporting}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-800/90 hover:bg-stone-750 text-stone-200 text-xs font-bold border border-stone-700 transition-colors shadow-sm cursor-pointer disabled:opacity-50"
-              title="Export complete vinyl inventory to CSV"
-            >
-              {isExporting ? (
-                <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
-              ) : (
-                <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-              )}
-              <span>Export CSV</span>
-            </button>
+              <button
+                type="button"
+                id="btn-export-vinyls-csv"
+                onClick={handleExportCsv}
+                disabled={isExporting}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-800/90 hover:bg-stone-750 text-stone-200 text-xs font-bold border border-stone-700 transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                title="Export complete vinyl inventory to CSV"
+              >
+                {isExporting ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+                ) : (
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                )}
+                <span>Export CSV</span>
+              </button>
 
-            <button
-              type="button"
-              id="btn-add-vinyl-record"
-              onClick={onOpenAddModal}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-lg transition-transform active:scale-95 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Record</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                id="btn-add-vinyl-record"
+                onClick={onOpenAddModal}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-lg transition-transform active:scale-95 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Record</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* 3 Metric Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mt-6 pt-6 border-t border-stone-800/80">
-          {/* Total Investment */}
-          <div className="p-4 rounded-2xl bg-stone-950/60 backdrop-blur-md border border-stone-800/70">
-            <div className="flex items-center justify-between text-xs font-semibold text-amber-400/90 uppercase tracking-wider mb-1">
-              <span>Total Investment</span>
-              <Coins className="w-4 h-4 text-amber-400" />
+        {/* Metric Summary Cards: Total Spent & Cost hidden for Guests (Masking rule) */}
+        {isGuest ? (
+          <div className="grid grid-cols-1 gap-3.5 mt-6 pt-6 border-t border-stone-800/80">
+            {/* Collection Size Only */}
+            <div className="p-4 rounded-2xl bg-stone-950/60 backdrop-blur-md border border-stone-800/70">
+              <div className="flex items-center justify-between text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">
+                <span>Collection Size</span>
+                <Layers className="w-4 h-4 text-amber-500" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+                {stats.totalCount} <span className="text-sm font-normal text-stone-400">Records</span>
+              </div>
+              <p className="text-[11px] text-stone-400 mt-1">
+                Total physical vinyl pressings in collection
+              </p>
             </div>
-            <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              {showPrices
-                ? `€${stats.totalInvestment.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                : '****'}
-            </div>
-            <p className="text-[11px] text-stone-400 mt-1">
-              {showPrices
-                ? `Total spent across ${stats.pricedCount} priced records`
-                : `${stats.pricedCount} priced records (prices hidden)`}
-            </p>
           </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mt-6 pt-6 border-t border-stone-800/80">
+            {/* Total Investment */}
+            <div className="p-4 rounded-2xl bg-stone-950/60 backdrop-blur-md border border-stone-800/70">
+              <div className="flex items-center justify-between text-xs font-semibold text-amber-400/90 uppercase tracking-wider mb-1">
+                <span>Total Investment</span>
+                <Coins className="w-4 h-4 text-amber-400" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+                {showPrices
+                  ? `€${stats.totalInvestment.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                  : '****'}
+              </div>
+              <p className="text-[11px] text-stone-400 mt-1">
+                {showPrices
+                  ? `Total spent across ${stats.pricedCount} priced records`
+                  : `${stats.pricedCount} priced records (prices hidden)`}
+              </p>
+            </div>
 
-          {/* Collection Size */}
-          <div className="p-4 rounded-2xl bg-stone-950/60 backdrop-blur-md border border-stone-800/70">
-            <div className="flex items-center justify-between text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">
-              <span>Collection Size</span>
-              <Layers className="w-4 h-4 text-amber-500" />
+            {/* Collection Size */}
+            <div className="p-4 rounded-2xl bg-stone-950/60 backdrop-blur-md border border-stone-800/70">
+              <div className="flex items-center justify-between text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">
+                <span>Collection Size</span>
+                <Layers className="w-4 h-4 text-amber-500" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+                {stats.totalCount} <span className="text-sm font-normal text-stone-400">Records</span>
+              </div>
+              <p className="text-[11px] text-stone-400 mt-1">
+                {stats.pricedCount < stats.totalCount
+                  ? `${stats.totalCount - stats.pricedCount} records without price`
+                  : '100% pricing tracked'}
+              </p>
             </div>
-            <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              {stats.totalCount} <span className="text-sm font-normal text-stone-400">Records</span>
-            </div>
-            <p className="text-[11px] text-stone-400 mt-1">
-              {stats.pricedCount < stats.totalCount
-                ? `${stats.totalCount - stats.pricedCount} records without price`
-                : '100% pricing tracked'}
-            </p>
-          </div>
 
-          {/* Average Cost */}
-          <div className="p-4 rounded-2xl bg-stone-950/60 backdrop-blur-md border border-stone-800/70">
-            <div className="flex items-center justify-between text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">
-              <span>Avg Record Cost</span>
-              <Sparkles className="w-4 h-4 text-amber-400" />
+            {/* Average Cost */}
+            <div className="p-4 rounded-2xl bg-stone-950/60 backdrop-blur-md border border-stone-800/70">
+              <div className="flex items-center justify-between text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">
+                <span>Avg Record Cost</span>
+                <Sparkles className="w-4 h-4 text-amber-400" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+                {showPrices ? `€${stats.avgPrice.toFixed(2)}` : '****'}
+              </div>
+              <p className="text-[11px] text-stone-400 mt-1">
+                {showPrices ? 'Average spent per vinyl purchase' : 'Average cost hidden'}
+              </p>
             </div>
-            <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              {showPrices ? `€${stats.avgPrice.toFixed(2)}` : '****'}
-            </div>
-            <p className="text-[11px] text-stone-400 mt-1">
-              {showPrices ? 'Average spent per vinyl purchase' : 'Average cost hidden'}
-            </p>
           </div>
-        </div>
+        )}
       </div>
 
       {/* 2. Search, Filter, Sort Controls */}
@@ -292,7 +314,7 @@ export const VinylGallery: React.FC<VinylGalleryProps> = ({
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -308,15 +330,20 @@ export const VinylGallery: React.FC<VinylGalleryProps> = ({
 
           <select
             id="vinyl-sort-select"
-            value={sortBy}
+            value={isGuest && (sortBy === 'price_desc' || sortBy === 'price_asc') ? 'artist_asc' : sortBy}
             onChange={(e) => setSortBy(e.target.value as VinylSortOption)}
             className="px-3 py-2 text-xs font-bold rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-amber-500 outline-none cursor-pointer"
           >
             <option value="artist_asc">Artist (A → Z)</option>
             <option value="artist_desc">Artist (Z → A)</option>
             <option value="title_asc">Album Title (A → Z)</option>
-            <option value="price_desc">Price: High → Low</option>
-            <option value="price_asc">Price: Low → High</option>
+            {/* Price sort options hidden for Guests */}
+            {!isGuest && (
+              <>
+                <option value="price_desc">Price: High → Low</option>
+                <option value="price_asc">Price: Low → High</option>
+              </>
+            )}
             <option value="recent">Recently Added</option>
           </select>
 
@@ -347,26 +374,26 @@ export const VinylGallery: React.FC<VinylGalleryProps> = ({
           <p className="text-xs text-stone-500 max-w-sm mt-1 mb-5">
             {searchQuery
               ? `No albums match "${searchQuery}". Check the spelling or search by artist.`
-              : 'Add your first record to begin tracking physical vinyl pressings and financial investment.'}
+              : 'Physical vinyl records cataloged here.'}
           </p>
           {searchQuery ? (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 text-xs font-bold text-stone-800 dark:text-stone-200 transition-colors"
+              className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 text-xs font-bold text-stone-800 dark:text-stone-200 transition-colors cursor-pointer"
             >
               Clear Search
             </button>
-          ) : (
+          ) : !isGuest ? (
             <button
               type="button"
               onClick={onOpenAddModal}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-600 text-white text-xs font-bold shadow-md transition-colors"
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-600 text-white text-xs font-bold shadow-md transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Add First Record</span>
             </button>
-          )}
+          ) : null}
         </div>
       )}
 
@@ -378,7 +405,7 @@ export const VinylGallery: React.FC<VinylGalleryProps> = ({
               key={vinyl.id}
               vinyl={vinyl}
               onClick={() => onSelectVinyl(vinyl)}
-              showPrices={showPrices}
+              showPrices={!isGuest && showPrices}
             />
           ))}
         </div>

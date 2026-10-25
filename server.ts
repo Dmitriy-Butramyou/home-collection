@@ -78,7 +78,8 @@ interface AllowedUser {
 interface AuthData {
   allowedUsers: AllowedUser[];
   familyPasscodeHash: string;
-  sessions: Record<string, { userId: string; expiresAt: number }>;
+  guestPinHash: string;
+  sessions: Record<string, { userId: string; role?: 'admin' | 'member' | 'guest'; expiresAt: number }>;
 }
 
 // Secure password / PIN hashing utilities (PBKDF2 with unique salt)
@@ -121,6 +122,7 @@ let authCache: AuthData = {
     },
   ],
   familyPasscodeHash: hashPin('library123'),
+  guestPinHash: hashPin('1111'),
   sessions: {},
 };
 
@@ -154,6 +156,12 @@ function loadAuthData(): AuthData {
         authCache.familyPasscodeHash = hashPin(parsed.familyPasscode);
       } else {
         authCache.familyPasscodeHash = hashPin('library123');
+      }
+
+      if (parsed.guestPinHash) {
+        authCache.guestPinHash = parsed.guestPinHash;
+      } else {
+        authCache.guestPinHash = hashPin('1111');
       }
       authCache.sessions = parsed.sessions || {};
 
@@ -207,6 +215,9 @@ async function syncAuthWithFirestore(): Promise<void> {
       } else if (remoteData.familyPasscode) {
         authCache.familyPasscodeHash = hashPin(remoteData.familyPasscode);
       }
+      if (remoteData.guestPinHash) {
+        authCache.guestPinHash = remoteData.guestPinHash;
+      }
       if (remoteData.sessions) {
         authCache.sessions = { ...authCache.sessions, ...remoteData.sessions };
       }
@@ -221,6 +232,7 @@ async function syncAuthWithFirestore(): Promise<void> {
       await setDoc(authSettingsRef, {
         allowedUsers: authCache.allowedUsers,
         familyPasscodeHash: authCache.familyPasscodeHash,
+        guestPinHash: authCache.guestPinHash,
         sessions: authCache.sessions,
         updatedAt: new Date().toISOString(),
       });
@@ -249,12 +261,38 @@ function saveAuthData(): void {
     setDoc(authSettingsRef, {
       allowedUsers: authCache.allowedUsers,
       familyPasscodeHash: authCache.familyPasscodeHash,
+      guestPinHash: authCache.guestPinHash,
       sessions: authCache.sessions,
       updatedAt: new Date().toISOString(),
     }).catch((err) => {
       console.error('[Firestore] Error saving auth to cloud:', err);
     });
   }
+}
+
+// ================= DTO SECURITY SANITIZERS (GUEST MODE) =================
+// When user is authenticated as Guest, strip reading statuses and vinyl prices
+function sanitizeBookForRole(book: Book, role?: string): Partial<Book> {
+  if (role === 'guest') {
+    const copy: any = { ...book };
+    delete copy.dimaStatus;
+    delete copy.mashaStatus;
+    delete copy.dimaDateFinished;
+    delete copy.mashaDateFinished;
+    delete copy.dateFinishedDima;
+    delete copy.dateFinishedMasha;
+    return copy;
+  }
+  return book;
+}
+
+function sanitizeVinylForRole(vinyl: any, role?: string): any {
+  if (role === 'guest') {
+    const copy: any = { ...vinyl };
+    delete copy.price;
+    return copy;
+  }
+  return vinyl;
 }
 
 // Load auth on boot
@@ -392,6 +430,30 @@ function requireAuth(req: Request, res: Response, next: () => void) {
     return res.status(401).json({ error: 'Session expired. Please log in again.' });
   }
 
+  // Handle Guest session
+  if (session.userId === 'guest' || session.role === 'guest') {
+    (req as any).user = {
+      id: 'guest',
+      name: 'Guest',
+      role: 'guest',
+    };
+    (req as any).token = token;
+
+    // Feature Specification: Request Blocking (DTO Security)
+    // "Any request other than GET (e.g., POST, PUT, DELETE) from a Guest session must be rejected with a 403 Forbidden error."
+    // Exception: Allow logout POST /api/auth/logout
+    if (req.method !== 'GET' && req.path !== '/api/auth/logout') {
+      return res.status(403).json({ error: 'Forbidden: Guests have read-only access.' });
+    }
+
+    // Feature Specification: Hide Export CSV
+    if (req.path.includes('export') || req.path.includes('export-csv')) {
+      return res.status(403).json({ error: 'Forbidden: Export CSV is restricted to library owners.' });
+    }
+
+    return next();
+  }
+
   const user = authCache.allowedUsers.find((u) => u.id === session.userId);
   if (!user) {
     return res.status(401).json({ error: 'User is not authorized for this library.' });
@@ -421,6 +483,18 @@ app.get('/api/auth/status', (req: Request, res: Response) => {
     return res.json({ authenticated: false, allowedProfiles });
   }
 
+  if (session.userId === 'guest' || session.role === 'guest') {
+    return res.json({
+      authenticated: true,
+      user: {
+        id: 'guest',
+        name: 'Guest',
+        role: 'guest',
+      },
+      allowedProfiles,
+    });
+  }
+
   const user = authCache.allowedUsers.find((u) => u.id === session.userId);
   if (!user) {
     return res.json({ authenticated: false, allowedProfiles });
@@ -437,36 +511,74 @@ app.get('/api/auth/status', (req: Request, res: Response) => {
   });
 });
 
-// Login endpoint
-app.post('/api/auth/login', (req: Request, res: Response) => {
-  const { userId, pin, passcode, rememberMe } = req.body;
+// Guest PIN login endpoint (default 1111)
+app.post('/api/auth/guest-login', (req: Request, res: Response) => {
+  const { pin } = req.body || {};
+  if (!pin || typeof pin !== 'string') {
+    return res.status(400).json({ error: 'PIN is required.' });
+  }
+
+  const effectiveGuestHash = authCache.guestPinHash || hashPin('1111');
+  if (!verifyPin(pin.trim(), effectiveGuestHash)) {
+    return res.status(401).json({ error: 'Incorrect Guest PIN. Access denied.' });
+  }
+
+  const token = crypto.randomBytes(32).toString('hex');
+  // Guest sessions last 24h
+  authCache.sessions[token] = {
+    userId: 'guest',
+    role: 'guest',
+    expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+  };
+  saveAuthData();
+
+  res.json({
+    success: true,
+    token,
+    user: {
+      id: 'guest',
+      name: 'Guest',
+      role: 'guest',
+    },
+  });
+});
+
+// Owner Login endpoint (Username + Password for Dima and Masha, with PIN fallback)
+app.post(['/api/auth/owner-login', '/api/auth/login'], (req: Request, res: Response) => {
+  const { username, password, userId, pin, passcode, rememberMe } = req.body || {};
 
   let matchedUser: AllowedUser | undefined;
 
-  // 1. Check family passcode
-  if (passcode && verifyPin(passcode, authCache.familyPasscodeHash)) {
-    matchedUser = userId
-      ? authCache.allowedUsers.find((u) => u.id === userId)
+  const inputIdentifier = (username || userId || '').trim().toLowerCase();
+  const inputSecret = (password || pin || '').trim();
+
+  // 1. Username + Password check for Dima and Masha
+  if (inputIdentifier && inputSecret) {
+    const user = authCache.allowedUsers.find(
+      (u) => u.id.toLowerCase() === inputIdentifier || u.name.toLowerCase() === inputIdentifier
+    );
+    if (user && verifyPin(inputSecret, user.pinHash)) {
+      matchedUser = user;
+    }
+  }
+
+  // 2. Check family passcode fallback
+  if (!matchedUser && (passcode || inputSecret) && verifyPin(passcode || inputSecret, authCache.familyPasscodeHash)) {
+    matchedUser = inputIdentifier
+      ? authCache.allowedUsers.find((u) => u.id.toLowerCase() === inputIdentifier || u.name.toLowerCase() === inputIdentifier)
       : authCache.allowedUsers.find((u) => u.id === 'dima') || authCache.allowedUsers[0];
   }
 
-  // 2. Check userId + PIN or PIN alone
-  if (!matchedUser && pin) {
-    if (userId) {
-      const user = authCache.allowedUsers.find((u) => u.id === userId);
-      if (user && verifyPin(pin, user.pinHash)) {
-        matchedUser = user;
-      }
-    } else {
-      const user = authCache.allowedUsers.find((u) => verifyPin(pin, u.pinHash));
-      if (user) {
-        matchedUser = user;
-      }
+  // 3. Fallback: single PIN matching user without username
+  if (!matchedUser && inputSecret && !inputIdentifier) {
+    const user = authCache.allowedUsers.find((u) => verifyPin(inputSecret, u.pinHash));
+    if (user) {
+      matchedUser = user;
     }
   }
 
   if (!matchedUser) {
-    return res.status(401).json({ error: 'Incorrect PIN. Access denied.' });
+    return res.status(401).json({ error: 'Invalid username or password. Access denied.' });
   }
 
   // Generate secure token
@@ -474,6 +586,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   const validDurationMs = rememberMe ? 90 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
   authCache.sessions[token] = {
     userId: matchedUser.id,
+    role: matchedUser.role,
     expiresAt: Date.now() + validDurationMs,
   };
   saveAuthData();
@@ -486,6 +599,37 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       name: matchedUser.name,
       role: matchedUser.role,
     },
+  });
+});
+
+// Update Guest PIN (Owner only)
+app.post(['/api/settings/guest-pin', '/api/auth/update-guest-pin'], requireAuth, (req: Request, res: Response) => {
+  const currentUser = (req as any).user;
+  if (!currentUser || currentUser.role !== 'admin') {
+    return res.status(403).json({ error: 'Only owners (Dima and Masha) can update the Guest PIN.' });
+  }
+
+  const { newPin } = req.body || {};
+  if (!newPin || typeof newPin !== 'string' || newPin.trim().length < 4) {
+    return res.status(400).json({ error: 'Guest PIN must be at least 4 digits.' });
+  }
+
+  authCache.guestPinHash = hashPin(newPin.trim());
+  saveAuthData();
+
+  res.json({ success: true, message: 'Guest PIN updated successfully.' });
+});
+
+// Get Guest PIN configuration info (Owner only)
+app.get(['/api/settings/guest-pin', '/api/auth/guest-pin-info'], requireAuth, (req: Request, res: Response) => {
+  const currentUser = (req as any).user;
+  if (!currentUser || currentUser.role !== 'admin') {
+    return res.status(403).json({ error: 'Only owners can access PIN configuration.' });
+  }
+
+  res.json({
+    configured: Boolean(authCache.guestPinHash),
+    defaultPinIsActive: verifyPin('1111', authCache.guestPinHash || hashPin('1111')),
   });
 });
 
@@ -730,6 +874,7 @@ app.get(['/api/books/export-csv', '/api/export-csv', '/api/export/csv'], require
 
 // Get all books directly from Cloud Firestore database
 app.get('/api/books', requireAuth, async (req: Request, res: Response) => {
+  const role = (req as any).user?.role;
   try {
     const db = getFirestoreDb();
     if (db) {
@@ -749,23 +894,24 @@ app.get('/api/books', requireAuth, async (req: Request, res: Response) => {
           fs.writeFileSync(DATA_FILE, JSON.stringify(booksCache, null, 2));
         } catch {}
 
-        return res.json(booksCache);
+        return res.json(booksCache.map((b) => sanitizeBookForRole(b, role)));
       }
     }
   } catch (err) {
     console.warn('[Firestore] Error querying books directly from database, falling back to cache:', err);
   }
-  res.json(booksCache);
+  res.json(booksCache.map((b) => sanitizeBookForRole(b, role)));
 });
 
 // Get single book directly from Cloud Firestore database
 app.get('/api/books/:id', requireAuth, async (req: Request, res: Response) => {
+  const role = (req as any).user?.role;
   try {
     const db = getFirestoreDb();
     if (db) {
       const bookSnap = await getDoc(doc(db, 'books', req.params.id));
       if (bookSnap.exists()) {
-        return res.json(bookSnap.data() as Book);
+        return res.json(sanitizeBookForRole(bookSnap.data() as Book, role));
       }
     }
   } catch (err) {
@@ -775,7 +921,7 @@ app.get('/api/books/:id', requireAuth, async (req: Request, res: Response) => {
   if (!book) {
     return res.status(404).json({ error: 'Book not found' });
   }
-  res.json(book);
+  res.json(sanitizeBookForRole(book, role));
 });
 
 // Quick Add (only title & author required, coverUrl optional)
@@ -1283,7 +1429,19 @@ app.get('/api/lookup-isbn', async (req: Request, res: Response) => {
 
 // Library statistics endpoint
 app.get('/api/stats', requireAuth, (req: Request, res: Response) => {
+  const isGuest = (req as any).user?.role === 'guest';
   const total = booksCache.length;
+  const languages = Array.from(new Set(booksCache.map((b) => b.language || 'Russian')));
+  const genres = Array.from(new Set(booksCache.map((b) => b.genre).filter(Boolean)));
+
+  if (isGuest) {
+    return res.json({
+      total,
+      languages,
+      genres,
+    });
+  }
+
   const dimaFinished = booksCache.filter((b) => b.dimaStatus === 'Finished').length;
   const dimaReading = booksCache.filter((b) => b.dimaStatus === 'Reading Now').length;
   const dimaNotRead = booksCache.filter((b) => b.dimaStatus === 'Not Read').length;
@@ -1291,9 +1449,6 @@ app.get('/api/stats', requireAuth, (req: Request, res: Response) => {
   const mashaFinished = booksCache.filter((b) => b.mashaStatus === 'Finished').length;
   const mashaReading = booksCache.filter((b) => b.mashaStatus === 'Reading Now').length;
   const mashaNotRead = booksCache.filter((b) => b.mashaStatus === 'Not Read').length;
-
-  const languages = Array.from(new Set(booksCache.map((b) => b.language || 'Russian')));
-  const genres = Array.from(new Set(booksCache.map((b) => b.genre).filter(Boolean)));
 
   res.json({
     total,
@@ -1316,9 +1471,10 @@ app.get('/api/stats', requireAuth, (req: Request, res: Response) => {
 
 // Get all vinyl records directly from Firestore DB
 app.get('/api/vinyls', requireAuth, async (req: Request, res: Response) => {
+  const role = (req as any).user?.role;
   try {
     const list = await getAllVinyls();
-    res.json(list);
+    res.json(list.map((v) => sanitizeVinylForRole(v, role)));
   } catch (err: any) {
     console.error('Error fetching vinyls:', err);
     res.status(500).json({ error: 'Failed to fetch vinyl collection: ' + err.message });
@@ -1327,9 +1483,16 @@ app.get('/api/vinyls', requireAuth, async (req: Request, res: Response) => {
 
 // Get vinyl collection statistics (total count, investment sum, avg price)
 app.get('/api/vinyls/stats', requireAuth, async (req: Request, res: Response) => {
+  const isGuest = (req as any).user?.role === 'guest';
   try {
     const list = await getAllVinyls();
     const totalCount = list.length;
+
+    if (isGuest) {
+      // Mask financial totals from guests
+      return res.json({ totalCount });
+    }
+
     const totalInvestment = list.reduce((sum, v) => sum + (Number(v.price) || 0), 0);
     const pricedCount = list.filter((v) => v.price !== null && v.price !== undefined).length;
     const averagePrice = pricedCount > 0 ? totalInvestment / pricedCount : 0;
@@ -1365,12 +1528,13 @@ app.get('/api/vinyls/export-csv', requireAuth, async (req: Request, res: Respons
 
 // Get single vinyl record
 app.get('/api/vinyls/:id', requireAuth, async (req: Request, res: Response) => {
+  const role = (req as any).user?.role;
   try {
     const item = await getVinylById(req.params.id);
     if (!item) {
       return res.status(404).json({ error: 'Vinyl record not found' });
     }
-    res.json(item);
+    res.json(sanitizeVinylForRole(item, role));
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
