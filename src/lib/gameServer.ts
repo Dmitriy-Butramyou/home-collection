@@ -18,6 +18,9 @@ export interface Game {
   maxPlayers: number;
   playingTime: number; // estimated average session duration in minutes
   coverUrl?: string;
+  externalCoverUrl?: string | null;
+  localCoverPath?: string | null;
+  localizationFailed?: boolean;
   description?: string;
   createdAt: string;
   updatedAt: string;
@@ -222,6 +225,9 @@ export async function syncGamesWithFirestore(): Promise<void> {
           maxPlayers: Number(d.maxPlayers) || 4,
           playingTime: Number(d.playingTime) || 30,
           coverUrl: d.coverUrl || '',
+          externalCoverUrl: d.externalCoverUrl !== undefined ? d.externalCoverUrl : (d.coverUrl || null),
+          localCoverPath: d.localCoverPath !== undefined ? d.localCoverPath : null,
+          localizationFailed: d.localizationFailed !== undefined ? d.localizationFailed : false,
           description: d.description || '',
           createdAt: d.createdAt || new Date().toISOString(),
           updatedAt: d.updatedAt || new Date().toISOString(),
@@ -256,6 +262,9 @@ export async function getAllGames(): Promise<Game[]> {
             maxPlayers: Number(d.maxPlayers) || 4,
             playingTime: Number(d.playingTime) || 30,
             coverUrl: d.coverUrl || '',
+            externalCoverUrl: d.externalCoverUrl !== undefined ? d.externalCoverUrl : (d.coverUrl || null),
+            localCoverPath: d.localCoverPath !== undefined ? d.localCoverPath : null,
+            localizationFailed: d.localizationFailed !== undefined ? d.localizationFailed : false,
             description: d.description || '',
             createdAt: d.createdAt || new Date().toISOString(),
             updatedAt: d.updatedAt || new Date().toISOString(),
@@ -288,6 +297,8 @@ export async function addGame(data: {
   maxPlayers?: number;
   playingTime?: number;
   coverUrl?: string;
+  externalCoverUrl?: string | null;
+  localCoverPath?: string | null;
   description?: string;
 }): Promise<Game> {
   const now = new Date().toISOString();
@@ -296,6 +307,7 @@ export async function addGame(data: {
   const minP = data.minPlayers !== undefined && !isNaN(Number(data.minPlayers)) ? Number(data.minPlayers) : 1;
   const maxP = data.maxPlayers !== undefined && !isNaN(Number(data.maxPlayers)) ? Math.max(minP, Number(data.maxPlayers)) : Math.max(minP, 4);
   const time = data.playingTime !== undefined && !isNaN(Number(data.playingTime)) && Number(data.playingTime) > 0 ? Math.round(Number(data.playingTime)) : 30;
+  const initialCover = data.coverUrl?.trim() || data.externalCoverUrl?.trim() || '';
 
   const newGame: Game = {
     id,
@@ -303,7 +315,10 @@ export async function addGame(data: {
     minPlayers: minP,
     maxPlayers: maxP,
     playingTime: time,
-    coverUrl: data.coverUrl?.trim() || '',
+    coverUrl: initialCover,
+    externalCoverUrl: initialCover || null,
+    localCoverPath: data.localCoverPath || null,
+    localizationFailed: false,
     description: data.description?.trim() || '',
     createdAt: now,
     updatedAt: now,
@@ -345,6 +360,9 @@ export async function updateGame(
       ? Math.round(Number(updates.playingTime))
       : existing.playingTime;
 
+  const newCover = updates.coverUrl !== undefined ? updates.coverUrl.trim() : existing.coverUrl;
+  const isCoverChanged = updates.coverUrl !== undefined && updates.coverUrl.trim() !== (existing.coverUrl || '');
+
   const updated: Game = {
     ...existing,
     ...updates,
@@ -352,7 +370,16 @@ export async function updateGame(
     maxPlayers: maxP,
     playingTime: time,
     title: updates.title !== undefined ? updates.title.trim() : existing.title,
-    coverUrl: updates.coverUrl !== undefined ? updates.coverUrl.trim() : existing.coverUrl,
+    coverUrl: newCover,
+    externalCoverUrl: isCoverChanged
+      ? (newCover || null)
+      : (updates.externalCoverUrl !== undefined ? updates.externalCoverUrl : existing.externalCoverUrl || existing.coverUrl || null),
+    localCoverPath: isCoverChanged
+      ? null
+      : (updates.localCoverPath !== undefined ? updates.localCoverPath : existing.localCoverPath || null),
+    localizationFailed: isCoverChanged
+      ? false
+      : (updates.localizationFailed !== undefined ? updates.localizationFailed : existing.localizationFailed || false),
     description: updates.description !== undefined ? updates.description.trim() : existing.description,
     updatedAt: new Date().toISOString(),
   };

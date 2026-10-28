@@ -33,11 +33,20 @@ import {
   lookupBoardGameCoverAndInfo,
   exportGamesCsv,
 } from './src/lib/gameServer';
+import {
+  queueLocalization,
+  initializeMediaStorage,
+  getQueueStatus,
+  MediaCollectionName,
+} from './src/lib/mediaOptimizationService';
 
 const app = express();
 const PORT = 3000;
 
 app.use(express.json({ limit: '15mb' }));
+
+// Ensure public/media subdirectories exist on startup
+initializeMediaStorage();
 
 app.get('/favicon.ico', (_req: Request, res: Response) => {
   res.sendFile(path.join(process.cwd(), 'public', 'favicon.svg'), {
@@ -56,6 +65,9 @@ interface Book {
   language: string;
   genre: string;
   coverUrl?: string;
+  externalCoverUrl?: string | null;
+  localCoverPath?: string | null;
+  localizationFailed?: boolean;
   description?: string;
   dimaStatus: 'Not Read' | 'Reading Now' | 'Finished';
   mashaStatus: 'Not Read' | 'Reading Now' | 'Finished';
@@ -298,11 +310,21 @@ function sanitizeVinylForRole(vinyl: any, role?: string): any {
 // Load auth on boot
 loadAuthData();
 
+function normalizeBook(b: any): Book {
+  return {
+    ...b,
+    externalCoverUrl: b.externalCoverUrl !== undefined ? b.externalCoverUrl : (b.coverUrl || null),
+    localCoverPath: b.localCoverPath !== undefined ? b.localCoverPath : null,
+    localizationFailed: b.localizationFailed !== undefined ? b.localizationFailed : false,
+  };
+}
+
 function loadBooks(): Book[] {
   try {
     if (fs.existsSync(DATA_FILE)) {
       const raw = fs.readFileSync(DATA_FILE, 'utf8');
-      booksCache = JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      booksCache = Array.isArray(parsed) ? parsed.map(normalizeBook) : [];
       return booksCache;
     }
   } catch (err) {
@@ -324,7 +346,7 @@ async function syncBooksWithFirestore(): Promise<void> {
     if (!snapshot.empty) {
       const remoteBooks: Book[] = [];
       snapshot.forEach((docSnap) => {
-        remoteBooks.push(docSnap.data() as Book);
+        remoteBooks.push(normalizeBook(docSnap.data()));
       });
       // Sort books descending by updatedAt or createdAt
       remoteBooks.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
@@ -392,6 +414,73 @@ async function deleteBookFromFirestore(bookId: string): Promise<void> {
     await deleteDoc(bookRef);
   } catch (err) {
     console.error(`[Firestore] Failed deleting book ${bookId} from cloud:`, err);
+  }
+}
+
+// Helper to update a book document in cache and Firestore
+async function updateBookDocument(
+  bookId: string,
+  updatedFields: Partial<Book>
+): Promise<void> {
+  const index = booksCache.findIndex((b) => b.id === bookId);
+  if (index !== -1) {
+    booksCache[index] = {
+      ...booksCache[index],
+      ...updatedFields,
+      updatedAt: new Date().toISOString(),
+    };
+    saveBooks();
+    await persistBookToFirestore(booksCache[index]).catch((err) => {
+      console.warn(`[MediaService] Book persist warning for ${bookId}:`, err);
+    });
+  }
+}
+
+// Helper to trigger media localization if requester is Owner (Section 5: Owner only)
+function triggerLocalizationIfOwner(
+  role: string | undefined,
+  collectionName: MediaCollectionName,
+  item: any
+): void {
+  if (role !== 'admin') return; // Guests never trigger localization
+  if (!item) return;
+
+  const sourceUrl = item.externalCoverUrl || item.coverUrl;
+  if (!sourceUrl || item.localCoverPath || item.localizationFailed) {
+    return;
+  }
+
+  if (collectionName === 'books') {
+    queueLocalization('books', item, async (fields) => {
+      await updateBookDocument(item.id, fields);
+    }).catch(() => {});
+  } else if (collectionName === 'vinyls') {
+    queueLocalization('vinyls', item, async (fields) => {
+      await updateVinyl(item.id, fields);
+    }).catch(() => {});
+  } else if (collectionName === 'games') {
+    queueLocalization('games', item, async (fields) => {
+      await updateGame(item.id, fields);
+    }).catch(() => {});
+  }
+}
+
+// Background batch queue helper for Owners (staggers queueing to avoid burst)
+function batchTriggerLocalizationIfOwner(
+  role: string | undefined,
+  collectionName: MediaCollectionName,
+  items: any[],
+  limit = 8
+): void {
+  if (role !== 'admin') return;
+  let queued = 0;
+  for (const item of items) {
+    const sourceUrl = item.externalCoverUrl || item.coverUrl;
+    if (sourceUrl && !item.localCoverPath && !item.localizationFailed) {
+      triggerLocalizationIfOwner(role, collectionName, item);
+      queued++;
+      if (queued >= limit) break;
+    }
   }
 }
 
@@ -883,7 +972,7 @@ app.get('/api/books', requireAuth, async (req: Request, res: Response) => {
       if (!snapshot.empty) {
         const remoteBooks: Book[] = [];
         snapshot.forEach((docSnap) => {
-          remoteBooks.push(docSnap.data() as Book);
+          remoteBooks.push(normalizeBook(docSnap.data()));
         });
         remoteBooks.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
         booksCache = remoteBooks;
@@ -894,42 +983,57 @@ app.get('/api/books', requireAuth, async (req: Request, res: Response) => {
           fs.writeFileSync(DATA_FILE, JSON.stringify(booksCache, null, 2));
         } catch {}
 
+        // Trigger localization in background for Owner
+        batchTriggerLocalizationIfOwner(role, 'books', booksCache);
+
         return res.json(booksCache.map((b) => sanitizeBookForRole(b, role)));
       }
     }
   } catch (err) {
     console.warn('[Firestore] Error querying books directly from database, falling back to cache:', err);
   }
+  // Trigger localization in background for Owner
+  batchTriggerLocalizationIfOwner(role, 'books', booksCache);
   res.json(booksCache.map((b) => sanitizeBookForRole(b, role)));
 });
 
 // Get single book directly from Cloud Firestore database
 app.get('/api/books/:id', requireAuth, async (req: Request, res: Response) => {
   const role = (req as any).user?.role;
+  let book: Book | undefined;
   try {
     const db = getFirestoreDb();
     if (db) {
       const bookSnap = await getDoc(doc(db, 'books', req.params.id));
       if (bookSnap.exists()) {
-        return res.json(sanitizeBookForRole(bookSnap.data() as Book, role));
+        book = normalizeBook(bookSnap.data());
       }
     }
   } catch (err) {
     console.warn(`[Firestore] Error querying book ${req.params.id} directly from db:`, err);
   }
-  const book = booksCache.find((b) => b.id === req.params.id);
+  if (!book) {
+    book = booksCache.find((b) => b.id === req.params.id);
+  }
   if (!book) {
     return res.status(404).json({ error: 'Book not found' });
   }
+
+  // Trigger localization on view by Owner (Section 3)
+  triggerLocalizationIfOwner(role, 'books', book);
+
   res.json(sanitizeBookForRole(book, role));
 });
 
 // Quick Add (only title & author required, coverUrl optional)
 app.post('/api/books/quick-add', requireAuth, async (req: Request, res: Response) => {
-  const { title, author, genre, language, coverUrl } = req.body;
+  const role = (req as any).user?.role;
+  const { title, author, genre, language, coverUrl, externalCoverUrl } = req.body;
   if (!title?.trim() || !author?.trim()) {
     return res.status(400).json({ error: 'Title and Author are mandatory.' });
   }
+
+  const initialCover = (coverUrl || externalCoverUrl || '').trim();
 
   const newBook: Book = {
     id: 'book_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
@@ -937,7 +1041,10 @@ app.post('/api/books/quick-add', requireAuth, async (req: Request, res: Response
     author: author.trim(),
     language: language?.trim() || 'Russian', // Default rule
     genre: genre?.trim() || '',
-    coverUrl: coverUrl?.trim() || undefined,
+    coverUrl: initialCover || undefined,
+    externalCoverUrl: initialCover || null,
+    localCoverPath: null,
+    localizationFailed: false,
     dimaStatus: 'Not Read',
     mashaStatus: 'Not Read',
     createdAt: new Date().toISOString(),
@@ -953,14 +1060,19 @@ app.post('/api/books/quick-add', requireAuth, async (req: Request, res: Response
     console.error(`[Firestore] Failed to persist new book ${newBook.id}:`, err);
   }
 
-  // Try fetching cover in background if not already provided
-  if (!newBook.coverUrl) {
+  // Trigger localization if Owner
+  if (initialCover) {
+    triggerLocalizationIfOwner(role, 'books', newBook);
+  } else {
+    // Try fetching cover in background if not already provided
     tryFetchCover(newBook.title, newBook.author).then(async (fetchedUrl) => {
       if (fetchedUrl) {
         newBook.coverUrl = fetchedUrl;
+        newBook.externalCoverUrl = fetchedUrl;
         saveBooks();
         try {
           await persistBookToFirestore(newBook);
+          triggerLocalizationIfOwner(role, 'books', newBook);
         } catch (err) {
           console.error(`[Firestore] Failed to persist updated cover:`, err);
         }
@@ -973,12 +1085,14 @@ app.post('/api/books/quick-add', requireAuth, async (req: Request, res: Response
 
 // Full Add book
 app.post('/api/books', requireAuth, async (req: Request, res: Response) => {
+  const role = (req as any).user?.role;
   const {
     title,
     author,
     language,
     genre,
     coverUrl,
+    externalCoverUrl,
     dimaStatus,
     mashaStatus,
     dimaDateFinished,
@@ -995,6 +1109,7 @@ app.post('/api/books', requireAuth, async (req: Request, res: Response) => {
   const dStatus = dimaStatus || 'Not Read';
   const mStatus = mashaStatus || 'Not Read';
   const today = getTodayString();
+  const initialCover = (coverUrl || externalCoverUrl || '').trim();
 
   const newBook: Book = {
     id: 'book_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
@@ -1002,7 +1117,10 @@ app.post('/api/books', requireAuth, async (req: Request, res: Response) => {
     author: author.trim(),
     language: language?.trim() ? language.trim() : 'Russian',
     genre: genre ? genre.trim() : '',
-    coverUrl: coverUrl?.trim() || '',
+    coverUrl: initialCover,
+    externalCoverUrl: initialCover || null,
+    localCoverPath: null,
+    localizationFailed: false,
     description: description?.trim() || '',
     dimaStatus: dStatus,
     mashaStatus: mStatus,
@@ -1023,14 +1141,19 @@ app.post('/api/books', requireAuth, async (req: Request, res: Response) => {
     console.error(`[Firestore] Failed to persist new book ${newBook.id}:`, err);
   }
 
-  // If no cover, try to fetch in background
-  if (!newBook.coverUrl) {
+  // Trigger localization if Owner
+  if (initialCover) {
+    triggerLocalizationIfOwner(role, 'books', newBook);
+  } else {
+    // If no cover, try to fetch in background
     tryFetchCover(newBook.title, newBook.author, newBook.isbn).then(async (foundCover) => {
       if (foundCover) {
         newBook.coverUrl = foundCover;
+        newBook.externalCoverUrl = foundCover;
         saveBooks();
         try {
           await persistBookToFirestore(newBook);
+          triggerLocalizationIfOwner(role, 'books', newBook);
         } catch (err) {
           console.error(`[Firestore] Failed to persist updated cover:`, err);
         }
@@ -1043,6 +1166,7 @@ app.post('/api/books', requireAuth, async (req: Request, res: Response) => {
 
 // Update book
 app.put('/api/books/:id', requireAuth, async (req: Request, res: Response) => {
+  const role = (req as any).user?.role;
   const index = booksCache.findIndex((b) => b.id === req.params.id);
   if (index === -1) {
     return res.status(404).json({ error: 'Book not found' });
@@ -1078,10 +1202,23 @@ app.put('/api/books/:id', requireAuth, async (req: Request, res: Response) => {
     language = 'Russian';
   }
 
+  const newCoverUrl = updates.coverUrl !== undefined ? updates.coverUrl.trim() : existing.coverUrl;
+  const isCoverChanged = updates.coverUrl !== undefined && updates.coverUrl.trim() !== (existing.coverUrl || '');
+
   const updatedBook: Book = {
     ...existing,
     ...updates,
     language: language.trim(),
+    coverUrl: newCoverUrl,
+    externalCoverUrl: isCoverChanged
+      ? (newCoverUrl || null)
+      : (updates.externalCoverUrl !== undefined ? updates.externalCoverUrl : existing.externalCoverUrl || existing.coverUrl || null),
+    localCoverPath: isCoverChanged
+      ? null
+      : (updates.localCoverPath !== undefined ? updates.localCoverPath : existing.localCoverPath || null),
+    localizationFailed: isCoverChanged
+      ? false
+      : (updates.localizationFailed !== undefined ? updates.localizationFailed : existing.localizationFailed || false),
     dimaDateFinished,
     mashaDateFinished,
     updatedAt: new Date().toISOString(),
@@ -1094,6 +1231,11 @@ app.put('/api/books/:id', requireAuth, async (req: Request, res: Response) => {
     await persistBookToFirestore(updatedBook);
   } catch (err: any) {
     console.error(`[Firestore] Failed to persist updated book ${updatedBook.id}:`, err);
+  }
+
+  // Trigger localization if cover changed or localCoverPath is missing
+  if (isCoverChanged || (!updatedBook.localCoverPath && updatedBook.externalCoverUrl)) {
+    triggerLocalizationIfOwner(role, 'books', updatedBook);
   }
 
   res.json(updatedBook);
@@ -1474,6 +1616,8 @@ app.get('/api/vinyls', requireAuth, async (req: Request, res: Response) => {
   const role = (req as any).user?.role;
   try {
     const list = await getAllVinyls();
+    // Trigger localization in background for Owner
+    batchTriggerLocalizationIfOwner(role, 'vinyls', list);
     res.json(list.map((v) => sanitizeVinylForRole(v, role)));
   } catch (err: any) {
     console.error('Error fetching vinyls:', err);
@@ -1534,6 +1678,9 @@ app.get('/api/vinyls/:id', requireAuth, async (req: Request, res: Response) => {
     if (!item) {
       return res.status(404).json({ error: 'Vinyl record not found' });
     }
+    // Trigger localization on view by Owner (Section 3)
+    triggerLocalizationIfOwner(role, 'vinyls', item);
+
     res.json(sanitizeVinylForRole(item, role));
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -1556,6 +1703,7 @@ app.post('/api/vinyls/lookup-cover', requireAuth, async (req: Request, res: Resp
 
 // Add new vinyl record
 app.post('/api/vinyls', requireAuth, async (req: Request, res: Response) => {
+  const role = (req as any).user?.role;
   const { artist, title, price, coverUrl, dateAdded } = req.body || {};
 
   if (!artist?.trim() || !title?.trim()) {
@@ -1576,6 +1724,9 @@ app.post('/api/vinyls', requireAuth, async (req: Request, res: Response) => {
       dateAdded: dateAdded?.trim() || undefined,
     });
 
+    // Trigger localization on item creation by Owner (Section 3)
+    triggerLocalizationIfOwner(role, 'vinyls', created);
+
     res.status(201).json(created);
   } catch (err: any) {
     console.error('Error creating vinyl:', err);
@@ -1585,6 +1736,7 @@ app.post('/api/vinyls', requireAuth, async (req: Request, res: Response) => {
 
 // Update vinyl record
 app.put('/api/vinyls/:id', requireAuth, async (req: Request, res: Response) => {
+  const role = (req as any).user?.role;
   const { artist, title, price, coverUrl, dateAdded } = req.body || {};
 
   try {
@@ -1606,6 +1758,10 @@ app.put('/api/vinyls/:id', requireAuth, async (req: Request, res: Response) => {
     if (!updated) {
       return res.status(404).json({ error: 'Vinyl record not found' });
     }
+
+    // Trigger localization if cover changed or localCoverPath is missing
+    triggerLocalizationIfOwner(role, 'vinyls', updated);
+
     res.json(updated);
   } catch (err: any) {
     console.error(`Error updating vinyl ${req.params.id}:`, err);
@@ -1627,8 +1783,11 @@ app.delete('/api/vinyls/:id', requireAuth, async (req: Request, res: Response) =
 
 // Get all board games
 app.get('/api/games', requireAuth, async (req: Request, res: Response) => {
+  const role = (req as any).user?.role;
   try {
     const list = await getAllGames();
+    // Trigger localization in background for Owner
+    batchTriggerLocalizationIfOwner(role, 'games', list);
     res.json(list);
   } catch (err: any) {
     console.error('Error fetching games:', err);
@@ -1670,11 +1829,15 @@ app.post('/api/games/lookup-cover', requireAuth, async (req: Request, res: Respo
 
 // Get single board game
 app.get('/api/games/:id', requireAuth, async (req: Request, res: Response) => {
+  const role = (req as any).user?.role;
   try {
     const game = await getGameById(req.params.id);
     if (!game) {
       return res.status(404).json({ error: 'Game not found' });
     }
+    // Trigger localization on view by Owner (Section 3)
+    triggerLocalizationIfOwner(role, 'games', game);
+
     res.json(game);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -1683,6 +1846,7 @@ app.get('/api/games/:id', requireAuth, async (req: Request, res: Response) => {
 
 // Add new board game
 app.post('/api/games', requireAuth, async (req: Request, res: Response) => {
+  const role = (req as any).user?.role;
   try {
     const { title, minPlayers, maxPlayers, playingTime, coverUrl, description } = req.body;
     if (!title || !title.trim()) {
@@ -1711,6 +1875,10 @@ app.post('/api/games', requireAuth, async (req: Request, res: Response) => {
       coverUrl,
       description,
     });
+
+    // Trigger localization on item creation by Owner (Section 3)
+    triggerLocalizationIfOwner(role, 'games', created);
+
     res.status(201).json(created);
   } catch (err: any) {
     console.error('Error creating game:', err);
@@ -1720,12 +1888,17 @@ app.post('/api/games', requireAuth, async (req: Request, res: Response) => {
 
 // Update board game
 app.put('/api/games/:id', requireAuth, async (req: Request, res: Response) => {
+  const role = (req as any).user?.role;
   try {
     const updates = req.body;
     const updated = await updateGame(req.params.id, updates);
     if (!updated) {
       return res.status(404).json({ error: 'Game not found' });
     }
+
+    // Trigger localization if cover changed or localCoverPath missing
+    triggerLocalizationIfOwner(role, 'games', updated);
+
     res.json(updated);
   } catch (err: any) {
     console.error(`Error updating game ${req.params.id}:`, err);
@@ -1741,6 +1914,218 @@ app.delete('/api/games/:id', requireAuth, async (req: Request, res: Response) =>
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to delete game: ' + err.message });
   }
+});
+
+// ================= MEDIA PROXY & OPTIMIZATION SERVICE ROUTES =================
+
+// Direct media file server
+app.use(
+  '/media',
+  express.static(path.join(process.cwd(), 'public', 'media'), {
+    maxAge: '30d',
+    immutable: true,
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.webp')) {
+        res.setHeader('Content-Type', 'image/webp');
+      }
+    },
+  })
+);
+
+app.get('/media/:collection/:file', (req: Request, res: Response) => {
+  const filePath = path.join(process.cwd(), 'public', 'media', req.params.collection, req.params.file);
+  if (fs.existsSync(filePath)) {
+    res.setHeader('Content-Type', 'image/webp');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    return res.sendFile(filePath);
+  }
+  res.status(404).json({ error: 'Optimized media file not found on proxy.' });
+});
+
+// Media Localization Status (Owner Only)
+app.get('/api/media/status', requireAuth, async (req: Request, res: Response) => {
+  const user = (req as any).user;
+  if (!user || user.role !== 'admin') {
+    return res.status(403).json({ error: 'Forbidden: Media management is restricted to library owners.' });
+  }
+
+  const booksTotal = booksCache.length;
+  const booksLocalized = booksCache.filter((b) => Boolean(b.localCoverPath)).length;
+  const booksFailed = booksCache.filter((b) => Boolean(b.localizationFailed)).length;
+  const booksPending = booksCache.filter((b) => (b.externalCoverUrl || b.coverUrl) && !b.localCoverPath && !b.localizationFailed).length;
+
+  const vinyls = await getAllVinyls();
+  const vinylsTotal = vinyls.length;
+  const vinylsLocalized = vinyls.filter((v) => Boolean(v.localCoverPath)).length;
+  const vinylsFailed = vinyls.filter((v) => Boolean(v.localizationFailed)).length;
+  const vinylsPending = vinyls.filter((v) => (v.externalCoverUrl || v.coverUrl) && !v.localCoverPath && !v.localizationFailed).length;
+
+  const games = await getAllGames();
+  const gamesTotal = games.length;
+  const gamesLocalized = games.filter((g) => Boolean(g.localCoverPath)).length;
+  const gamesFailed = games.filter((g) => Boolean(g.localizationFailed)).length;
+  const gamesPending = games.filter((g) => (g.externalCoverUrl || g.coverUrl) && !g.localCoverPath && !g.localizationFailed).length;
+
+  const queueInfo = getQueueStatus();
+
+  res.json({
+    total: booksTotal + vinylsTotal + gamesTotal,
+    localized: booksLocalized + vinylsLocalized + gamesLocalized,
+    pending: booksPending + vinylsPending + gamesPending,
+    failed: booksFailed + vinylsFailed + gamesFailed,
+    queue: queueInfo,
+    collections: {
+      books: { total: booksTotal, localized: booksLocalized, pending: booksPending, failed: booksFailed },
+      vinyls: { total: vinylsTotal, localized: vinylsLocalized, pending: vinylsPending, failed: vinylsFailed },
+      games: { total: gamesTotal, localized: gamesLocalized, pending: gamesPending, failed: gamesFailed },
+    },
+  });
+});
+
+// Trigger Localization on a single item (Owner Only, 403 for Guests)
+app.post('/api/media/localize/:collection/:id', requireAuth, async (req: Request, res: Response) => {
+  const user = (req as any).user;
+  if (!user || user.role !== 'admin') {
+    return res.status(403).json({ error: 'Forbidden: Only library owners can trigger image localization.' });
+  }
+
+  const col = req.params.collection as MediaCollectionName;
+  const id = req.params.id;
+
+  if (col !== 'books' && col !== 'vinyls' && col !== 'games') {
+    return res.status(400).json({ error: 'Invalid collection. Must be books, vinyls, or games.' });
+  }
+
+  let item: any = null;
+  let updateCallback: ((fields: any) => Promise<void>) | undefined;
+
+  if (col === 'books') {
+    item = booksCache.find((b) => b.id === id);
+    if (!item) return res.status(404).json({ error: 'Book not found' });
+    updateCallback = async (fields) => {
+      await updateBookDocument(id, fields);
+    };
+  } else if (col === 'vinyls') {
+    item = await getVinylById(id);
+    if (!item) return res.status(404).json({ error: 'Vinyl not found' });
+    updateCallback = async (fields) => {
+      await updateVinyl(id, fields);
+    };
+  } else if (col === 'games') {
+    item = await getGameById(id);
+    if (!item) return res.status(404).json({ error: 'Game not found' });
+    updateCallback = async (fields) => {
+      await updateGame(id, fields);
+    };
+  }
+
+  try {
+    const result = await queueLocalization(col, item, updateCallback, true);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Trigger Batch Localization across all collections (Owner Only, 403 for Guests)
+app.post('/api/media/localize-all', requireAuth, async (req: Request, res: Response) => {
+  const user = (req as any).user;
+  if (!user || user.role !== 'admin') {
+    return res.status(403).json({ error: 'Forbidden: Only library owners can trigger batch image localization.' });
+  }
+
+  let queuedCount = 0;
+
+  // Queue books
+  for (const b of booksCache) {
+    const url = b.externalCoverUrl || b.coverUrl;
+    if (url && !b.localCoverPath && !b.localizationFailed) {
+      queueLocalization('books', b, async (fields) => {
+        await updateBookDocument(b.id, fields);
+      }).catch(() => {});
+      queuedCount++;
+    }
+  }
+
+  // Queue vinyls
+  const vinyls = await getAllVinyls();
+  for (const v of vinyls) {
+    const url = v.externalCoverUrl || v.coverUrl;
+    if (url && !v.localCoverPath && !v.localizationFailed) {
+      queueLocalization('vinyls', v, async (fields) => {
+        await updateVinyl(v.id, fields);
+      }).catch(() => {});
+      queuedCount++;
+    }
+  }
+
+  // Queue games
+  const games = await getAllGames();
+  for (const g of games) {
+    const url = g.externalCoverUrl || g.coverUrl;
+    if (url && !g.localCoverPath && !g.localizationFailed) {
+      queueLocalization('games', g, async (fields) => {
+        await updateGame(g.id, fields);
+      }).catch(() => {});
+      queuedCount++;
+    }
+  }
+
+  res.json({
+    success: true,
+    message: `Batch localization started. Queued ${queuedCount} items for processing.`,
+    queuedCount,
+    queue: getQueueStatus(),
+  });
+});
+
+// Retry Failed Items (Owner Only, 403 for Guests)
+app.post('/api/media/retry-failed', requireAuth, async (req: Request, res: Response) => {
+  const user = (req as any).user;
+  if (!user || user.role !== 'admin') {
+    return res.status(403).json({ error: 'Forbidden: Only library owners can retry failed localizations.' });
+  }
+
+  let retriedCount = 0;
+
+  for (const b of booksCache) {
+    if (b.localizationFailed) {
+      b.localizationFailed = false;
+      queueLocalization('books', b, async (fields) => {
+        await updateBookDocument(b.id, fields);
+      }, true).catch(() => {});
+      retriedCount++;
+    }
+  }
+
+  const vinyls = await getAllVinyls();
+  for (const v of vinyls) {
+    if (v.localizationFailed) {
+      v.localizationFailed = false;
+      queueLocalization('vinyls', v, async (fields) => {
+        await updateVinyl(v.id, fields);
+      }, true).catch(() => {});
+      retriedCount++;
+    }
+  }
+
+  const games = await getAllGames();
+  for (const g of games) {
+    if (g.localizationFailed) {
+      g.localizationFailed = false;
+      queueLocalization('games', g, async (fields) => {
+        await updateGame(g.id, fields);
+      }, true).catch(() => {});
+      retriedCount++;
+    }
+  }
+
+  res.json({
+    success: true,
+    message: `Reset failure flags and queued ${retriedCount} items for retry.`,
+    retriedCount,
+    queue: getQueueStatus(),
+  });
 });
 
 // ================= VITE OR STATIC SERVING =================

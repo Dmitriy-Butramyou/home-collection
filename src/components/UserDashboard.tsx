@@ -204,7 +204,14 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                 className="group p-4 bg-white dark:bg-stone-900 rounded-xl border-2 border-amber-500/40 dark:border-amber-600/40 shadow-sm hover:shadow-md transition-all cursor-pointer flex gap-3.5 items-center justify-between"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <BookCover title={book.title} author={book.author} coverUrl={book.coverUrl} size="sm" />
+                  <BookCover
+                    title={book.title}
+                    author={book.author}
+                    coverUrl={book.coverUrl}
+                    externalCoverUrl={book.externalCoverUrl}
+                    localCoverPath={book.localCoverPath}
+                    size="sm"
+                  />
                   <div className="min-w-0 flex-1">
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 font-bold uppercase tracking-wider inline-block mb-1">
                       Reading Now

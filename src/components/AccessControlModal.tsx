@@ -11,6 +11,9 @@ import {
   Users,
   Lock,
   Loader2,
+  Image as ImageIcon,
+  RefreshCw,
+  Sparkles,
 } from 'lucide-react';
 
 interface AccessControlModalProps {
@@ -21,7 +24,7 @@ interface AccessControlModalProps {
   onLogout: () => void;
   onUserListChanged?: () => void;
   totalBooks?: number;
-  initialTab?: 'users' | 'change-pin' | 'guest-pin';
+  initialTab?: 'users' | 'change-pin' | 'guest-pin' | 'media';
 }
 
 interface AllowedUserData {
@@ -41,7 +44,7 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
   totalBooks,
   initialTab = 'users',
 }) => {
-  const [activeTab, setActiveTab] = useState<'users' | 'change-pin' | 'guest-pin'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'users' | 'change-pin' | 'guest-pin' | 'media'>(initialTab);
   const [users, setUsers] = useState<AllowedUserData[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
@@ -56,6 +59,12 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
   const [guestPinInput, setGuestPinInput] = useState('');
   const [guestPinInfo, setGuestPinInfo] = useState<{ configured: boolean; defaultPinIsActive: boolean } | null>(null);
   const [isSavingGuestPin, setIsSavingGuestPin] = useState(false);
+
+  // States for Media Proxy & Image Optimization
+  const [mediaStatus, setMediaStatus] = useState<any>(null);
+  const [isLoadingMedia, setIsLoadingMedia] = useState(false);
+  const [isLocalizingAll, setIsLocalizingAll] = useState(false);
+  const [isRetryingFailed, setIsRetryingFailed] = useState(false);
 
   const fetchAllowedUsers = async () => {
     setIsLoading(true);
@@ -88,6 +97,65 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
     }
   };
 
+  const fetchMediaStatus = async () => {
+    setIsLoadingMedia(true);
+    try {
+      const res = await fetch('/api/media/status', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setMediaStatus(data);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setIsLoadingMedia(false);
+    }
+  };
+
+  const handleLocalizeAll = async () => {
+    setIsLocalizingAll(true);
+    try {
+      const res = await fetch('/api/media/localize-all', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setStatusFeedback({ text: data.message || 'Started localization pipeline for all items!' });
+        fetchMediaStatus();
+      } else {
+        setStatusFeedback({ text: data.error || 'Failed to trigger localization', isError: true });
+      }
+    } catch (err: any) {
+      setStatusFeedback({ text: err.message, isError: true });
+    } finally {
+      setIsLocalizingAll(false);
+    }
+  };
+
+  const handleRetryFailed = async () => {
+    setIsRetryingFailed(true);
+    try {
+      const res = await fetch('/api/media/retry-failed', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setStatusFeedback({ text: data.message || 'Queued retry for failed items!' });
+        fetchMediaStatus();
+      } else {
+        setStatusFeedback({ text: data.error || 'Failed to retry', isError: true });
+      }
+    } catch (err: any) {
+      setStatusFeedback({ text: err.message, isError: true });
+    } finally {
+      setIsRetryingFailed(false);
+    }
+  };
+
   useEffect(() => {
     if (isOpen) {
       if (initialTab) {
@@ -95,8 +163,17 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
       }
       fetchAllowedUsers();
       fetchGuestPinInfo();
+      if (currentUser.role === 'admin') {
+        fetchMediaStatus();
+      }
     }
   }, [isOpen, initialTab, authToken]);
+
+  useEffect(() => {
+    if (isOpen && activeTab === 'media' && currentUser.role === 'admin') {
+      fetchMediaStatus();
+    }
+  }, [isOpen, activeTab]);
 
   const handleChangePin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -285,6 +362,22 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
             <Lock className="w-3.5 h-3.5" />
             <span>Guest PIN</span>
           </button>
+
+          {currentUser.role === 'admin' && (
+            <button
+              type="button"
+              id="tab-settings-media"
+              onClick={() => setActiveTab('media')}
+              className={`px-3 py-2 text-xs font-semibold rounded-t-lg transition-colors flex items-center gap-1.5 border-b-2 whitespace-nowrap cursor-pointer ${
+                activeTab === 'media'
+                  ? 'border-amber-700 text-amber-800 dark:text-amber-400 font-bold'
+                  : 'border-transparent text-stone-500 hover:text-stone-800 dark:hover:text-stone-200'
+              }`}
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>Image Optimization</span>
+            </button>
+          )}
         </div>
 
         {/* Tab Contents */}
@@ -465,6 +558,171 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
                   </button>
                 </div>
               </form>
+            </div>
+          )}
+
+          {/* TAB 4: Media Proxy & Image Optimization (Owner Only) */}
+          {activeTab === 'media' && currentUser.role === 'admin' && (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/40 text-xs text-stone-700 dark:text-stone-300 space-y-1.5">
+                <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-300">
+                  <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <span>Automated Media Optimization Pipeline</span>
+                </div>
+                <p className="leading-relaxed text-[11px] text-stone-600 dark:text-stone-400">
+                  Converts external covers (Google Books, Discogs, BGG, FantLab) into WebP format downscaled to max width 400px at 80% quality compression, stored on local server disk at zero cost and served with instant caching.
+                </p>
+              </div>
+
+              {isLoadingMedia && !mediaStatus ? (
+                <div className="p-8 flex flex-col items-center justify-center gap-2 text-stone-400">
+                  <Loader2 className="w-6 h-6 animate-spin text-amber-600" />
+                  <span className="text-xs">Loading media optimization statistics...</span>
+                </div>
+              ) : mediaStatus ? (
+                <div className="space-y-4">
+                  {/* Overall progress bar */}
+                  <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200/80 dark:border-stone-700/60 space-y-3">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-stone-900 dark:text-stone-100">Overall Coverage</span>
+                      <span className="font-mono font-bold text-amber-700 dark:text-amber-400">
+                        {mediaStatus.total > 0
+                          ? Math.round((mediaStatus.localized / mediaStatus.total) * 100)
+                          : 0}
+                        %
+                      </span>
+                    </div>
+
+                    <div className="w-full bg-stone-200 dark:bg-stone-700 h-2.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-amber-600 dark:bg-amber-500 h-full transition-all duration-500 rounded-full"
+                        style={{
+                          width: `${
+                            mediaStatus.total > 0
+                              ? Math.min(100, Math.round((mediaStatus.localized / mediaStatus.total) * 100))
+                              : 0
+                          }%`,
+                        }}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-2 pt-1 text-center">
+                      <div className="p-2 rounded-xl bg-white dark:bg-stone-900/60 border border-stone-100 dark:border-stone-800">
+                        <div className="text-[10px] text-stone-400 uppercase font-semibold">Total</div>
+                        <div className="text-sm font-bold text-stone-800 dark:text-stone-200 font-mono">
+                          {mediaStatus.total}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-white dark:bg-stone-900/60 border border-stone-100 dark:border-stone-800">
+                        <div className="text-[10px] text-emerald-600 dark:text-emerald-400 uppercase font-semibold">Optimized</div>
+                        <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 font-mono">
+                          {mediaStatus.localized}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-white dark:bg-stone-900/60 border border-stone-100 dark:border-stone-800">
+                        <div className="text-[10px] text-amber-600 dark:text-amber-400 uppercase font-semibold">Pending</div>
+                        <div className="text-sm font-bold text-amber-600 dark:text-amber-400 font-mono">
+                          {mediaStatus.pending}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-white dark:bg-stone-900/60 border border-stone-100 dark:border-stone-800">
+                        <div className="text-[10px] text-rose-600 dark:text-rose-400 uppercase font-semibold">Failed</div>
+                        <div className="text-sm font-bold text-rose-600 dark:text-rose-400 font-mono">
+                          {mediaStatus.failed}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Breakdown by collection */}
+                  <div className="space-y-2">
+                    <h4 className="text-[11px] font-bold text-stone-500 uppercase tracking-wider px-1">
+                      By Collection
+                    </h4>
+                    <div className="grid grid-cols-3 gap-2">
+                      {['books', 'vinyls', 'games'].map((colKey) => {
+                        const col = mediaStatus.collections?.[colKey] || { total: 0, localized: 0, failed: 0, pending: 0 };
+                        const colName = colKey === 'books' ? 'Books' : colKey === 'vinyls' ? 'Vinyls' : 'Games';
+                        return (
+                          <div
+                            key={colKey}
+                            className="p-3 rounded-xl bg-stone-50 dark:bg-stone-800/40 border border-stone-200/80 dark:border-stone-700/60"
+                          >
+                            <div className="text-xs font-bold text-stone-800 dark:text-stone-200 capitalize">
+                              {colName}
+                            </div>
+                            <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">
+                              <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                                {col.localized}
+                              </span>
+                              {' / '}
+                              <span className="font-mono">{col.total}</span>
+                            </div>
+                            {col.failed > 0 && (
+                              <div className="text-[10px] text-rose-500 mt-0.5">
+                                {col.failed} failed
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Active Queue Status */}
+                  {mediaStatus.queue && (
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-stone-100/70 dark:bg-stone-800/40 text-[11px] text-stone-500 dark:text-stone-400 font-mono">
+                      <span>Queue: {mediaStatus.queue.queueLength} pending</span>
+                      <span>Workers: {mediaStatus.queue.activeWorkers} / {mediaStatus.queue.maxConcurrent} active</span>
+                    </div>
+                  )}
+
+                  {/* Actions */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 dark:border-stone-800">
+                    <button
+                      type="button"
+                      onClick={fetchMediaStatus}
+                      disabled={isLoadingMedia}
+                      className="px-3 py-2 text-xs text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isLoadingMedia ? 'animate-spin' : ''}`} />
+                      <span>Refresh</span>
+                    </button>
+
+                    <div className="flex items-center gap-2">
+                      {mediaStatus.failed > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleRetryFailed}
+                          disabled={isRetryingFailed}
+                          className="px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/60 rounded-xl border border-rose-200 dark:border-rose-900 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {isRetryingFailed ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          )}
+                          <span>Retry {mediaStatus.failed} Failed</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={handleLocalizeAll}
+                        disabled={isLocalizingAll || mediaStatus.pending === 0}
+                        className="px-4 py-2 text-xs font-bold text-white bg-amber-800 hover:bg-amber-900 rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {isLocalizingAll ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        <span>Optimize All Missing</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </div>
           )}
         </div>

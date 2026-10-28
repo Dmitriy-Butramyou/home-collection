@@ -5,6 +5,8 @@ interface BookCoverProps {
   title: string;
   author: string;
   coverUrl?: string;
+  externalCoverUrl?: string | null;
+  localCoverPath?: string | null;
   className?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
 }
@@ -35,14 +37,18 @@ export const BookCover: React.FC<BookCoverProps> = ({
   title,
   author,
   coverUrl,
+  externalCoverUrl,
+  localCoverPath,
   className = '',
   size = 'md',
 }) => {
-  const [imageError, setImageError] = useState(false);
+  const [localFailed, setLocalFailed] = useState(false);
+  const [externalFailed, setExternalFailed] = useState(false);
 
   useEffect(() => {
-    setImageError(false);
-  }, [coverUrl]);
+    setLocalFailed(false);
+    setExternalFailed(false);
+  }, [coverUrl, externalCoverUrl, localCoverPath]);
 
   const palette = getPalette(title + author);
 
@@ -53,17 +59,43 @@ export const BookCover: React.FC<BookCoverProps> = ({
     xl: 'w-36 h-52 text-sm',
   }[size];
 
-  if (coverUrl && !imageError) {
+  // Resolve active image based on 3-tier priority:
+  // Priority 1: localCoverPath (if not null and hasn't failed)
+  // Priority 2: externalCoverUrl (or legacy coverUrl as fallback)
+  // Priority 3: Local Placeholder Image (if both are null/failed)
+  let activeSrc: string | null = null;
+  const normalizedLocal = localCoverPath
+    ? (localCoverPath.startsWith('http') || localCoverPath.startsWith('/')
+        ? localCoverPath
+        : `/${localCoverPath}`)
+    : null;
+  const fallbackExternal = externalCoverUrl || coverUrl || null;
+
+  if (normalizedLocal && !localFailed) {
+    activeSrc = normalizedLocal;
+  } else if (fallbackExternal && !externalFailed) {
+    activeSrc = fallbackExternal;
+  }
+
+  const handleImageError = () => {
+    if (activeSrc === normalizedLocal) {
+      setLocalFailed(true);
+    } else {
+      setExternalFailed(true);
+    }
+  };
+
+  if (activeSrc) {
     return (
       <div
         id={`cover-${title.replace(/\s+/g, '-').slice(0, 20)}`}
         className={`relative shrink-0 overflow-hidden rounded-md shadow-md bg-stone-100 dark:bg-stone-800 ${sizeClasses} ${className}`}
       >
         <img
-          src={coverUrl}
+          src={activeSrc}
           alt={`Cover of ${title}`}
           referrerPolicy="no-referrer"
-          onError={() => setImageError(true)}
+          onError={handleImageError}
           className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
           loading="lazy"
         />

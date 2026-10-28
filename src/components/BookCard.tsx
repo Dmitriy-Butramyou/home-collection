@@ -68,7 +68,14 @@ export const BookCard: React.FC<BookCardProps> = ({
         className="group relative flex items-center justify-between p-3.5 bg-white dark:bg-stone-900 rounded-xl border border-stone-200 dark:border-stone-800 hover:border-stone-400 dark:hover:border-stone-600 hover:shadow-sm transition-all duration-200 cursor-pointer"
       >
         <div className="flex items-center gap-3.5 min-w-0 flex-1 pr-3">
-          <BookCover title={book.title} author={book.author} coverUrl={book.coverUrl} size="sm" />
+          <BookCover
+            title={book.title}
+            author={book.author}
+            coverUrl={book.coverUrl}
+            externalCoverUrl={book.externalCoverUrl}
+            localCoverPath={book.localCoverPath}
+            size="sm"
+          />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 mb-1 flex-wrap">
               <span className="text-xs px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 font-medium border border-stone-200 dark:border-stone-700">
@@ -133,7 +140,14 @@ export const BookCard: React.FC<BookCardProps> = ({
       <div>
         {/* Cover image / spine centered */}
         <div className="flex justify-center mb-3">
-          <BookCover title={book.title} author={book.author} coverUrl={book.coverUrl} size="md" />
+          <BookCover
+            title={book.title}
+            author={book.author}
+            coverUrl={book.coverUrl}
+            externalCoverUrl={book.externalCoverUrl}
+            localCoverPath={book.localCoverPath}
+            size="md"
+          />
         </div>
 
         {/* Tags */}

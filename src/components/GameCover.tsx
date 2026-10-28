@@ -3,6 +3,8 @@ import { Dices, Users, Clock } from 'lucide-react';
 
 interface GameCoverProps {
   coverUrl?: string;
+  externalCoverUrl?: string | null;
+  localCoverPath?: string | null;
   title: string;
   minPlayers?: number;
   maxPlayers?: number;
@@ -12,13 +14,46 @@ interface GameCoverProps {
 
 export const GameCover: React.FC<GameCoverProps> = ({
   coverUrl,
+  externalCoverUrl,
+  localCoverPath,
   title,
   minPlayers,
   maxPlayers,
   playingTime,
   className = '',
 }) => {
-  const [imageError, setImageError] = useState(false);
+  const [localFailed, setLocalFailed] = useState(false);
+  const [externalFailed, setExternalFailed] = useState(false);
+
+  React.useEffect(() => {
+    setLocalFailed(false);
+    setExternalFailed(false);
+  }, [coverUrl, externalCoverUrl, localCoverPath]);
+
+  // Priority 1: localCoverPath
+  // Priority 2: externalCoverUrl (or legacy coverUrl)
+  // Priority 3: Local Placeholder Image
+  let activeSrc: string | null = null;
+  const normalizedLocal = localCoverPath
+    ? (localCoverPath.startsWith('http') || localCoverPath.startsWith('/')
+        ? localCoverPath
+        : `/${localCoverPath}`)
+    : null;
+  const fallbackExternal = externalCoverUrl || coverUrl || null;
+
+  if (normalizedLocal && !localFailed) {
+    activeSrc = normalizedLocal;
+  } else if (fallbackExternal && !externalFailed) {
+    activeSrc = fallbackExternal;
+  }
+
+  const handleImageError = () => {
+    if (activeSrc === normalizedLocal) {
+      setLocalFailed(true);
+    } else {
+      setExternalFailed(true);
+    }
+  };
 
   // Palette based on game title hash for unique procedural stylized box art
   const hash = title.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
@@ -32,13 +67,13 @@ export const GameCover: React.FC<GameCoverProps> = ({
   ];
   const palette = colorPalettes[hash % colorPalettes.length];
 
-  if (coverUrl && !imageError) {
+  if (activeSrc) {
     return (
       <div className={`relative w-full h-full overflow-hidden bg-stone-900 ${className}`}>
         <img
-          src={coverUrl}
+          src={activeSrc}
           alt={title}
-          onError={() => setImageError(true)}
+          onError={handleImageError}
           className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
           loading="lazy"
         />

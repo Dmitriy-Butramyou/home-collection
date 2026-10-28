@@ -3,6 +3,8 @@ import { Disc3 } from 'lucide-react';
 
 interface VinylCoverProps {
   coverUrl?: string;
+  externalCoverUrl?: string | null;
+  localCoverPath?: string | null;
   title: string;
   artist: string;
   className?: string;
@@ -11,16 +13,51 @@ interface VinylCoverProps {
 
 export const VinylCover: React.FC<VinylCoverProps> = ({
   coverUrl,
+  externalCoverUrl,
+  localCoverPath,
   title,
   artist,
   className = '',
   size = 'md',
 }) => {
-  const [imageError, setImageError] = useState(false);
+  const [localFailed, setLocalFailed] = useState(false);
+  const [externalFailed, setExternalFailed] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // If no cover or error loading image, render sleek vinyl sleeve placeholder
-  if (!coverUrl || imageError) {
+  React.useEffect(() => {
+    setLocalFailed(false);
+    setExternalFailed(false);
+    setIsLoaded(false);
+  }, [coverUrl, externalCoverUrl, localCoverPath]);
+
+  // Priority 1: localCoverPath
+  // Priority 2: externalCoverUrl (or legacy coverUrl)
+  // Priority 3: Local Placeholder Image
+  let activeSrc: string | null = null;
+  const normalizedLocal = localCoverPath
+    ? (localCoverPath.startsWith('http') || localCoverPath.startsWith('/')
+        ? localCoverPath
+        : `/${localCoverPath}`)
+    : null;
+  const fallbackExternal = externalCoverUrl || coverUrl || null;
+
+  if (normalizedLocal && !localFailed) {
+    activeSrc = normalizedLocal;
+  } else if (fallbackExternal && !externalFailed) {
+    activeSrc = fallbackExternal;
+  }
+
+  const handleImageError = () => {
+    if (activeSrc === normalizedLocal) {
+      setLocalFailed(true);
+      setIsLoaded(false);
+    } else {
+      setExternalFailed(true);
+    }
+  };
+
+  // If no cover or error loading both images, render sleek vinyl sleeve placeholder
+  if (!activeSrc) {
     return (
       <div
         className={`relative aspect-square w-full rounded-xl overflow-hidden bg-gradient-to-br from-stone-900 via-stone-850 to-stone-950 flex flex-col items-center justify-center p-4 text-center border border-stone-800 shadow-md select-none group ${className}`}
@@ -58,11 +95,11 @@ export const VinylCover: React.FC<VinylCoverProps> = ({
     >
       {/* Vinyl record sleeve edge overlay / sheen effect */}
       <img
-        src={coverUrl}
+        src={activeSrc}
         alt={`${title} by ${artist}`}
         loading="lazy"
         onLoad={() => setIsLoaded(true)}
-        onError={() => setImageError(true)}
+        onError={handleImageError}
         className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 ${
           isLoaded ? 'opacity-100' : 'opacity-0'
         }`}

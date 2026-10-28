@@ -17,6 +17,9 @@ export interface Vinyl {
   title: string;
   price?: number | null;
   coverUrl?: string;
+  externalCoverUrl?: string | null;
+  localCoverPath?: string | null;
+  localizationFailed?: boolean;
   dateAdded: string; // ISO date string (YYYY-MM-DD or full ISO)
   createdAt: string;
   updatedAt: string;
@@ -366,15 +369,22 @@ export async function addVinyl(data: {
   title: string;
   price?: number | null;
   coverUrl?: string;
+  externalCoverUrl?: string | null;
+  localCoverPath?: string | null;
   dateAdded?: string;
 }): Promise<Vinyl> {
   const today = new Date().toISOString().split('T')[0];
+  const initialCover = data.coverUrl?.trim() || data.externalCoverUrl?.trim() || '';
+
   const newVinyl: Vinyl = {
     id: 'vinyl_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
     artist: data.artist.trim(),
     title: data.title.trim(),
     price: data.price !== undefined && data.price !== null ? Number(data.price) : null,
-    coverUrl: data.coverUrl?.trim() || '',
+    coverUrl: initialCover,
+    externalCoverUrl: initialCover || null,
+    localCoverPath: data.localCoverPath || null,
+    localizationFailed: false,
     dateAdded: data.dateAdded || today,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -385,6 +395,7 @@ export async function addVinyl(data: {
     const foundCover = await findAlbumCover(newVinyl.artist, newVinyl.title);
     if (foundCover) {
       newVinyl.coverUrl = foundCover;
+      newVinyl.externalCoverUrl = foundCover;
     }
   }
 
@@ -398,11 +409,14 @@ export async function addVinyl(data: {
 // Update Vinyl
 export async function updateVinyl(
   id: string,
-  updates: Partial<Pick<Vinyl, 'artist' | 'title' | 'price' | 'coverUrl' | 'dateAdded'>>
+  updates: Partial<Pick<Vinyl, 'artist' | 'title' | 'price' | 'coverUrl' | 'externalCoverUrl' | 'localCoverPath' | 'localizationFailed' | 'dateAdded'>>
 ): Promise<Vinyl | null> {
   const index = vinylsCache.findIndex((v) => v.id === id);
   const current = await getVinylById(id);
   if (!current) return null;
+
+  const newCoverUrl = updates.coverUrl !== undefined ? updates.coverUrl.trim() : current.coverUrl;
+  const isCoverChanged = updates.coverUrl !== undefined && updates.coverUrl.trim() !== (current.coverUrl || '');
 
   const updated: Vinyl = {
     ...current,
@@ -410,7 +424,16 @@ export async function updateVinyl(
     artist: updates.artist !== undefined ? updates.artist.trim() : current.artist,
     title: updates.title !== undefined ? updates.title.trim() : current.title,
     price: updates.price !== undefined ? (updates.price === null ? null : Number(updates.price)) : current.price,
-    coverUrl: updates.coverUrl !== undefined ? updates.coverUrl.trim() : current.coverUrl,
+    coverUrl: newCoverUrl,
+    externalCoverUrl: isCoverChanged
+      ? (newCoverUrl || null)
+      : (updates.externalCoverUrl !== undefined ? updates.externalCoverUrl : current.externalCoverUrl || current.coverUrl || null),
+    localCoverPath: isCoverChanged
+      ? null
+      : (updates.localCoverPath !== undefined ? updates.localCoverPath : current.localCoverPath || null),
+    localizationFailed: isCoverChanged
+      ? false
+      : (updates.localizationFailed !== undefined ? updates.localizationFailed : current.localizationFailed || false),
     dateAdded: updates.dateAdded || current.dateAdded,
     updatedAt: new Date().toISOString(),
   };

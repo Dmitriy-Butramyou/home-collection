@@ -46,6 +46,8 @@ export const VinylCard: React.FC<VinylCardProps> = ({ vinyl, onClick, showPrices
         <div className="relative z-10 w-full h-full rounded-2xl overflow-hidden shadow-md group-hover:shadow-2xl transition-all duration-300 ring-1 ring-black/10 dark:ring-white/10 group-hover:ring-amber-500/40">
           <VinylCover
             coverUrl={vinyl.coverUrl}
+            externalCoverUrl={vinyl.externalCoverUrl}
+            localCoverPath={vinyl.localCoverPath}
             title={vinyl.title}
             artist={vinyl.artist}
             className="w-full h-full"

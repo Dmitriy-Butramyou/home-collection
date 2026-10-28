@@ -250,6 +250,8 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
               <div className="w-56 sm:w-64 aspect-square shrink-0 rounded-2xl overflow-hidden shadow-2xl ring-1 ring-black/10 dark:ring-white/10 relative group bg-stone-100 dark:bg-stone-950">
                 <GameCover
                   coverUrl={game.coverUrl}
+                  externalCoverUrl={game.externalCoverUrl}
+                  localCoverPath={game.localCoverPath}
                   title={game.title}
                   minPlayers={game.minPlayers}
                   maxPlayers={game.maxPlayers}

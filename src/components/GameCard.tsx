@@ -28,6 +28,8 @@ export const GameCard: React.FC<GameCardProps> = ({ game, onClick, viewMode = 'g
           <div className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 rounded-xl overflow-hidden shadow-xs ring-1 ring-black/5 dark:ring-white/10">
             <GameCover
               coverUrl={game.coverUrl}
+              externalCoverUrl={game.externalCoverUrl}
+              localCoverPath={game.localCoverPath}
               title={game.title}
               minPlayers={game.minPlayers}
               maxPlayers={game.maxPlayers}
@@ -74,6 +76,8 @@ export const GameCard: React.FC<GameCardProps> = ({ game, onClick, viewMode = 'g
       <div className="relative w-full aspect-square overflow-hidden bg-stone-100 dark:bg-stone-950">
         <GameCover
           coverUrl={game.coverUrl}
+          externalCoverUrl={game.externalCoverUrl}
+          localCoverPath={game.localCoverPath}
           title={game.title}
           minPlayers={game.minPlayers}
           maxPlayers={game.maxPlayers}

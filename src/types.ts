@@ -5,6 +5,9 @@ export interface Book {
   language: string; // Defaults to "Russian" if empty
   genre: string;
   coverUrl?: string;
+  externalCoverUrl?: string | null;
+  localCoverPath?: string | null;
+  localizationFailed?: boolean;
   description?: string;
   dimaStatus?: ReadingStatus;
   mashaStatus?: ReadingStatus;
@@ -36,6 +39,9 @@ export interface Vinyl {
   title: string;
   price?: number | null;
   coverUrl?: string;
+  externalCoverUrl?: string | null;
+  localCoverPath?: string | null;
+  localizationFailed?: boolean;
   dateAdded: string; // ISO date string
   createdAt: string;
   updatedAt: string;
@@ -50,6 +56,9 @@ export interface Game {
   maxPlayers: number;
   playingTime: number; // in minutes (average session)
   coverUrl?: string;
+  externalCoverUrl?: string | null;
+  localCoverPath?: string | null;
+  localizationFailed?: boolean;
   description?: string;
   createdAt: string;
   updatedAt: string;

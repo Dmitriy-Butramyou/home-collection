@@ -243,6 +243,8 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
                     title={book.title}
                     author={book.author}
                     coverUrl={book.coverUrl}
+                    externalCoverUrl={book.externalCoverUrl}
+                    localCoverPath={book.localCoverPath}
                     size="xl"
                     className="w-full h-full object-cover"
                   />

@@ -194,6 +194,8 @@ export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
               <div className="w-64 sm:w-72 aspect-square flex-shrink-0 rounded-2xl overflow-hidden shadow-2xl ring-1 ring-black/10 dark:ring-white/10 relative group">
                 <VinylCover
                   coverUrl={vinyl.coverUrl}
+                  externalCoverUrl={vinyl.externalCoverUrl}
+                  localCoverPath={vinyl.localCoverPath}
                   title={vinyl.title}
                   artist={vinyl.artist}
                   className="w-full h-full"
