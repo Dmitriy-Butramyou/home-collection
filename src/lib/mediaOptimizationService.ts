@@ -63,14 +63,21 @@ const MAX_CONCURRENT = 3;
  * Downloads image buffer with single retry on failure (Section 6)
  */
 async function fetchImageBufferWithRetry(url: string): Promise<Buffer> {
+  let targetUrl = url.trim();
+  if (targetUrl.startsWith('//')) {
+    targetUrl = 'https:' + targetUrl;
+  }
+
   const fetchOnce = async (): Promise<Buffer> => {
-    const res = await fetch(url, {
+    const res = await fetch(targetUrl, {
       headers: {
         'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 HomeLibraryProxy/2.0',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
         Accept: 'image/webp,image/avif,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
       },
-      signal: AbortSignal.timeout(8000),
+      redirect: 'follow',
+      signal: AbortSignal.timeout(10000),
     });
 
     if (!res.ok) {
@@ -84,7 +91,7 @@ async function fetchImageBufferWithRetry(url: string): Promise<Buffer> {
   try {
     return await fetchOnce();
   } catch (firstErr: any) {
-    console.warn(`[MediaService] Initial fetch failed for ${url} (${firstErr.message}), retrying once...`);
+    console.warn(`[MediaService] Initial fetch failed for ${targetUrl} (${firstErr.message}), retrying once...`);
     // Backoff delay before retry
     await new Promise((r) => setTimeout(r, 800));
     return await fetchOnce();
@@ -115,7 +122,7 @@ async function optimizeImageToWebP(inputBuffer: Buffer): Promise<Buffer> {
 /**
  * Process single item localization
  */
-async function executeLocalization(
+export async function executeLocalization(
   collectionName: MediaCollectionName,
   item: LocalizableItem,
   updateCallback?: (updatedFields: {
@@ -126,15 +133,12 @@ async function executeLocalization(
   forceRetry = false
 ): Promise<LocalizationResult> {
   const itemId = item.id;
-  const storageRelativePath = `media/${collectionName}/${itemId}.webp`;
   const localDiskFilePath = path.join(PUBLIC_MEDIA_DIR, collectionName, `${itemId}.webp`);
   const webPath = `/media/${collectionName}/${itemId}.webp`;
 
-  // 1. Check: Does localCoverPath exist and valid?
-  if (item.localCoverPath && !forceRetry) {
-    if (fs.existsSync(localDiskFilePath)) {
-      return { success: true, localCoverPath: item.localCoverPath, skipped: true };
-    }
+  // 1. Check: Does local file already exist on local disk?
+  if (fs.existsSync(localDiskFilePath) && !forceRetry) {
+    return { success: true, localCoverPath: webPath, skipped: true };
   }
 
   // 2. Fetch: Get externalCoverUrl
@@ -336,3 +340,62 @@ export function getQueueStatus(): {
     inFlightCount: inFlightTasks.size,
   };
 }
+
+/**
+ * Just-In-Time on-demand media resolver for the media proxy route (/media/:collection/:file)
+ * If the file is already on disk, returns its path immediately.
+ * If missing, downloads the source, optimizes it to WebP via Sharp, writes it to disk, and updates the item.
+ * If optimization fails (e.g. host blocks or 404), returns redirectUrl so the caller can 302 redirect.
+ */
+export async function getOrGenerateLocalMedia(
+  collectionName: MediaCollectionName,
+  item: LocalizableItem,
+  updateCallback?: (updatedFields: {
+    localCoverPath: string | null;
+    externalCoverUrl: string;
+    localizationFailed: boolean;
+  }) => Promise<void>
+): Promise<{ success: boolean; filePath?: string; redirectUrl?: string; error?: string }> {
+  const itemId = item.id;
+  const localDiskFilePath = path.join(PUBLIC_MEDIA_DIR, collectionName, `${itemId}.webp`);
+  const sourceUrl = (item.externalCoverUrl || item.coverUrl || '').trim();
+
+  // Fast path: file already exists on disk
+  if (fs.existsSync(localDiskFilePath)) {
+    return { success: true, filePath: localDiskFilePath };
+  }
+
+  if (!sourceUrl) {
+    return { success: false, error: 'No source URL available for this item.' };
+  }
+
+  const taskKey = `${collectionName}_${itemId}`;
+
+  // If another request is currently localizing this item, wait for it
+  if (inFlightTasks.has(taskKey)) {
+    try {
+      const existingResult = await inFlightTasks.get(taskKey)!;
+      if (existingResult.success && fs.existsSync(localDiskFilePath)) {
+        return { success: true, filePath: localDiskFilePath };
+      }
+    } catch {}
+  }
+
+  // Execute directly with high priority
+  const executionPromise = executeLocalization(collectionName, item, updateCallback, true);
+  inFlightTasks.set(taskKey, executionPromise);
+
+  try {
+    const result = await executionPromise;
+    if (result.success && fs.existsSync(localDiskFilePath)) {
+      return { success: true, filePath: localDiskFilePath };
+    }
+    // Localization failed, provide external URL as redirect fallback
+    return { success: false, redirectUrl: sourceUrl, error: result.error };
+  } catch (err: any) {
+    return { success: false, redirectUrl: sourceUrl, error: err?.message || String(err) };
+  } finally {
+    inFlightTasks.delete(taskKey);
+  }
+}
+

@@ -35,6 +35,7 @@ import {
 } from './src/lib/gameServer';
 import {
   queueLocalization,
+  getOrGenerateLocalMedia,
   initializeMediaStorage,
   getQueueStatus,
   MediaCollectionName,
@@ -488,11 +489,35 @@ function batchTriggerLocalizationIfOwner(
 loadBooks();
 console.log(`Loaded ${booksCache.length} books in local cache. Connecting to Firestore...`);
 
-// Asynchronously sync cloud data
+async function warmMissingMedia(collectionName: MediaCollectionName) {
+  try {
+    let items: any[] = [];
+    if (collectionName === 'books') items = booksCache;
+    else if (collectionName === 'vinyls') items = await getAllVinyls();
+    else if (collectionName === 'games') items = await getAllGames();
+
+    for (const item of items) {
+      const sourceUrl = item.externalCoverUrl || item.coverUrl;
+      if (!sourceUrl) continue;
+      const localFilePath = path.join(process.cwd(), 'public', 'media', collectionName, `${item.id}.webp`);
+      if (!fs.existsSync(localFilePath)) {
+        queueLocalization(collectionName, item, async (fields) => {
+          if (collectionName === 'books') await updateBookDocument(item.id, fields);
+          else if (collectionName === 'vinyls') await updateVinyl(item.id, fields);
+          else if (collectionName === 'games') await updateGame(item.id, fields);
+        }).catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.warn(`[MediaWarm] Warning warming ${collectionName}:`, err);
+  }
+}
+
+// Asynchronously sync cloud data and warm local media cache
 syncAuthWithFirestore().catch(console.error);
-syncBooksWithFirestore().catch(console.error);
-syncVinylsWithFirestore().catch(console.error);
-syncGamesWithFirestore().catch(console.error);
+syncBooksWithFirestore().then(() => warmMissingMedia('books')).catch(console.error);
+syncVinylsWithFirestore().then(() => warmMissingMedia('vinyls')).catch(console.error);
+syncGamesWithFirestore().then(() => warmMissingMedia('games')).catch(console.error);
 
 function getTodayString(): string {
   const d = new Date();
@@ -1932,15 +1957,126 @@ app.use(
   })
 );
 
-app.get('/media/:collection/:file', (req: Request, res: Response) => {
-  const filePath = path.join(process.cwd(), 'public', 'media', req.params.collection, req.params.file);
+function generateFallbackPlaceholderSvg(label: string, category: string): string {
+  const safeLabel = (label || 'Media Item').slice(0, 30).replace(/[<>&"]/g, '');
+  const safeCat = (category || 'Library').toUpperCase().replace(/[<>&"]/g, '');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="550" viewBox="0 0 400 550">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1c1917" />
+      <stop offset="100%" stop-color="#0c0a09" />
+    </linearGradient>
+  </defs>
+  <rect width="100%" height="100%" fill="url(#bg)" />
+  <rect x="16" y="16" width="368" height="518" rx="8" fill="none" stroke="#292524" stroke-width="2" />
+  <circle cx="200" cy="220" r="48" fill="#292524" stroke="#d97706" stroke-width="2" opacity="0.6" />
+  <path d="M185 220 L215 220 M200 205 L200 235" stroke="#d97706" stroke-width="3" stroke-linecap="round" />
+  <text x="200" y="300" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" letter-spacing="2" fill="#d97706" text-anchor="middle">${safeCat}</text>
+  <text x="200" y="330" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="600" fill="#f5f5f4" text-anchor="middle">${safeLabel}</text>
+  <text x="200" y="355" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c" text-anchor="middle">Cover Preview</text>
+</svg>`;
+}
+
+app.get('/media/:collection/:file', async (req: Request, res: Response) => {
+  const col = req.params.collection as MediaCollectionName;
+  if (col !== 'books' && col !== 'vinyls' && col !== 'games') {
+    res.setHeader('Content-Type', 'image/svg+xml');
+    return res.status(404).send(generateFallbackPlaceholderSvg('Invalid Category', 'Error'));
+  }
+
+  const rawFile = req.params.file;
+  const filePath = path.join(process.cwd(), 'public', 'media', col, rawFile);
+
+  // Fast path: file already exists on local disk
   if (fs.existsSync(filePath)) {
     res.setHeader('Content-Type', 'image/webp');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     return res.sendFile(filePath);
   }
-  res.status(404).json({ error: 'Optimized media file not found on proxy.' });
+
+  // Extract ID by stripping file extension (e.g. book_64.webp -> book_64)
+  const itemId = path.parse(rawFile).name;
+
+  let item: any = null;
+  let updateCallback: ((fields: any) => Promise<void>) | undefined;
+
+  if (col === 'books') {
+    item = booksCache.find((b) => b.id === itemId);
+    if (!item) {
+      const db = getFirestoreDb();
+      if (db) {
+        try {
+          const snap = await getDoc(doc(db, 'books', itemId));
+          if (snap.exists()) {
+            item = normalizeBook(snap.data());
+          }
+        } catch {}
+      }
+    }
+    if (item) {
+      updateCallback = async (fields) => {
+        await updateBookDocument(itemId, fields);
+      };
+    }
+  } else if (col === 'vinyls') {
+    item = await getVinylById(itemId);
+    if (!item) {
+      const db = getFirestoreDb();
+      if (db) {
+        try {
+          const snap = await getDoc(doc(db, 'vinyls', itemId));
+          if (snap.exists()) {
+            item = { id: itemId, ...snap.data() };
+          }
+        } catch {}
+      }
+    }
+    if (item) {
+      updateCallback = async (fields) => {
+        await updateVinyl(itemId, fields);
+      };
+    }
+  } else if (col === 'games') {
+    item = await getGameById(itemId);
+    if (!item) {
+      const db = getFirestoreDb();
+      if (db) {
+        try {
+          const snap = await getDoc(doc(db, 'games', itemId));
+          if (snap.exists()) {
+            item = { id: itemId, ...snap.data() };
+          }
+        } catch {}
+      }
+    }
+    if (item) {
+      updateCallback = async (fields) => {
+        await updateGame(itemId, fields);
+      };
+    }
+  }
+
+  // If item found, perform JIT optimization or fallback redirect
+  if (item) {
+    const outcome = await getOrGenerateLocalMedia(col, item, updateCallback);
+    if (outcome.success && outcome.filePath && fs.existsSync(outcome.filePath)) {
+      res.setHeader('Content-Type', 'image/webp');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      return res.sendFile(outcome.filePath);
+    }
+
+    // If local conversion failed, redirect directly to original external URL
+    if (outcome.redirectUrl) {
+      return res.redirect(302, outcome.redirectUrl);
+    }
+  }
+
+  // Graceful fallback SVG instead of breaking 404
+  res.setHeader('Content-Type', 'image/svg+xml');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  return res.send(generateFallbackPlaceholderSvg(item?.title || itemId, col));
 });
+
 
 // Media Localization Status (Owner Only)
 app.get('/api/media/status', requireAuth, async (req: Request, res: Response) => {
