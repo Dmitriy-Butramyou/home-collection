@@ -1,6 +1,0 @@
-{
-  "summary":  "Implementation plan for transitioning the media optimization and cover image pipeline to 100% zero-cost local server disk storage, completely removing Firebase Storage code and rules.",
-  "updatedAt":  "2026-10-27T14:36:05.451432002Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}

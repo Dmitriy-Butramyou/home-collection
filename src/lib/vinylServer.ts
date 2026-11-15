@@ -104,14 +104,20 @@ export function loadVinylsFromDisk(): Vinyl[] {
   try {
     if (fs.existsSync(DATA_VINYLS_FILE)) {
       const raw = fs.readFileSync(DATA_VINYLS_FILE, 'utf8');
-      vinylsCache = JSON.parse(raw);
-      return vinylsCache;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        vinylsCache = parsed;
+        return vinylsCache;
+      }
     }
   } catch (err) {
     console.error('Error reading vinyls.json:', err);
   }
   return vinylsCache;
 }
+
+// Preload local vinyl cache on module initialization so it is never empty if disk data exists
+loadVinylsFromDisk();
 
 export function saveVinylsToDisk(): void {
   try {
@@ -229,11 +235,41 @@ export async function deleteVinylFromFirestore(vinylId: string): Promise<void> {
   }
 }
 
-// Seed the 55 initial vinyl records if the Firestore collection is empty
+// Deduplicate vinyl records that were accidentally re-seeded with a new random suffix
+// Pattern of seeded IDs: vinyl_<1..55>_<5chars> (whereas user-added IDs use Date.now() >= 13 digits)
+function deduplicateVinylRecords(records: Vinyl[]): { unique: Vinyl[]; duplicateIds: string[] } {
+  const bySeedKey = new Map<string, Vinyl>();
+  const uniqueList: Vinyl[] = [];
+  const duplicateIds: string[] = [];
+
+  // Sort by createdAt ascending so original records always win over later re-seeds
+  const sortedByCreation = [...records].sort((a, b) =>
+    (a.createdAt || '').localeCompare(b.createdAt || '')
+  );
+
+  for (const item of sortedByCreation) {
+    const seedMatch = item.id.match(/^vinyl_(\d{1,3})_[a-z0-9]+$/);
+    const key = seedMatch
+      ? `seed_${seedMatch[1]}`
+      : `artist_title_${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`;
+
+    if (bySeedKey.has(key)) {
+      duplicateIds.push(item.id);
+    } else {
+      bySeedKey.set(key, item);
+      uniqueList.push(item);
+    }
+  }
+
+  return { unique: uniqueList, duplicateIds };
+}
+
+// Seed the 55 initial vinyl records if both Firestore and local disk are empty
 export async function syncVinylsWithFirestore(): Promise<Vinyl[]> {
+  const localDiskVinyls = loadVinylsFromDisk();
   const db = getFirestoreDb();
   if (!db) {
-    return loadVinylsFromDisk();
+    return localDiskVinyls;
   }
 
   try {
@@ -245,11 +281,34 @@ export async function syncVinylsWithFirestore(): Promise<Vinyl[]> {
       snapshot.forEach((snap) => {
         remoteVinyls.push(snap.data() as Vinyl);
       });
+
+      const { unique, duplicateIds } = deduplicateVinylRecords(remoteVinyls);
+
+      if (duplicateIds.length > 0) {
+        console.log(`[Firestore] Removing ${duplicateIds.length} duplicate seeded vinyl records...`);
+        const BATCH_SIZE = 400;
+        for (let i = 0; i < duplicateIds.length; i += BATCH_SIZE) {
+          const chunk = duplicateIds.slice(i, i + BATCH_SIZE);
+          const batch = writeBatch(db);
+          for (const dupId of chunk) {
+            batch.delete(doc(db, 'vinyls', dupId));
+            // Also clean up orphan local WebP cover if it exists
+            const dupMediaPath = path.join(process.cwd(), 'public', 'media', 'vinyls', `${dupId}.webp`);
+            if (fs.existsSync(dupMediaPath)) {
+              try {
+                fs.unlinkSync(dupMediaPath);
+              } catch {}
+            }
+          }
+          await batch.commit();
+        }
+      }
+
       // Sort primarily by Artist (Russian locale aware)
-      remoteVinyls.sort((a, b) =>
+      unique.sort((a, b) =>
         (a.artist || '').localeCompare(b.artist || '', 'ru', { sensitivity: 'base' })
       );
-      vinylsCache = remoteVinyls;
+      vinylsCache = unique;
       saveVinylsToDisk();
       console.log(`[Firestore] Loaded ${vinylsCache.length} vinyl records directly from Cloud Firestore.`);
 
@@ -258,23 +317,31 @@ export async function syncVinylsWithFirestore(): Promise<Vinyl[]> {
 
       return vinylsCache;
     } else {
-      // First boot: Seed from SEED_VINYL_DATA
-      console.log(`[Firestore] Vinyl collection is empty. Seeding ${SEED_VINYL_DATA.length} records into Cloud Firestore...`);
-      const newVinyls: Vinyl[] = SEED_VINYL_DATA.map((item, idx) => ({
-        id: 'vinyl_' + (idx + 1) + '_' + Math.random().toString(36).substring(2, 7),
-        artist: item.artist.trim(),
-        title: item.title.trim(),
-        price: item.price,
-        coverUrl: '',
-        dateAdded: new Date(Date.now() - (SEED_VINYL_DATA.length - idx) * 86400000).toISOString().split('T')[0],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      }));
+      // Firestore is empty: first check if we already have valid records on local disk
+      const { unique: diskUnique } = deduplicateVinylRecords(localDiskVinyls);
+      const recordsToSeed: Vinyl[] =
+        diskUnique.length > 0
+          ? diskUnique
+          : SEED_VINYL_DATA.map((item, idx) => ({
+              // Deterministic seed ID so repeat seeding can never create duplicate documents
+              id: `vinyl_seed_${idx + 1}`,
+              artist: item.artist.trim(),
+              title: item.title.trim(),
+              price: item.price,
+              coverUrl: '',
+              dateAdded: new Date(Date.now() - (SEED_VINYL_DATA.length - idx) * 86400000)
+                .toISOString()
+                .split('T')[0],
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            }));
+
+      console.log(`[Firestore] Vinyl collection is empty. Seeding ${recordsToSeed.length} records into Cloud Firestore...`);
 
       // Commit to Firestore in batches
       const BATCH_SIZE = 400;
-      for (let i = 0; i < newVinyls.length; i += BATCH_SIZE) {
-        const chunk = newVinyls.slice(i, i + BATCH_SIZE);
+      for (let i = 0; i < recordsToSeed.length; i += BATCH_SIZE) {
+        const chunk = recordsToSeed.slice(i, i + BATCH_SIZE);
         const batch = writeBatch(db);
         for (const v of chunk) {
           batch.set(doc(db, 'vinyls', v.id), cleanVinylForFirestore(v));
@@ -282,9 +349,9 @@ export async function syncVinylsWithFirestore(): Promise<Vinyl[]> {
         await batch.commit();
       }
 
-      vinylsCache = newVinyls;
+      vinylsCache = recordsToSeed;
       saveVinylsToDisk();
-      console.log(`[Firestore] Successfully seeded ${newVinyls.length} vinyl records into Cloud Firestore!`);
+      console.log(`[Firestore] Successfully seeded ${recordsToSeed.length} vinyl records into Cloud Firestore!`);
 
       // Fill covers in background
       fillMissingCoversInBackground();
@@ -293,7 +360,7 @@ export async function syncVinylsWithFirestore(): Promise<Vinyl[]> {
     }
   } catch (err) {
     console.error('[Firestore] Error syncing vinyls with Cloud Firestore:', err);
-    return loadVinylsFromDisk();
+    return localDiskVinyls;
   }
 }
 
@@ -335,10 +402,11 @@ export async function getAllVinyls(): Promise<Vinyl[]> {
         snap.forEach((docSnap) => {
           list.push(docSnap.data() as Vinyl);
         });
-        list.sort((a, b) =>
+        const { unique } = deduplicateVinylRecords(list);
+        unique.sort((a, b) =>
           (a.artist || '').localeCompare(b.artist || '', 'ru', { sensitivity: 'base' })
         );
-        vinylsCache = list;
+        vinylsCache = unique;
         saveVinylsToDisk();
         return vinylsCache;
       }

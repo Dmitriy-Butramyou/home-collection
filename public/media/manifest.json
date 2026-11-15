@@ -1,0 +1,2020 @@
+{
+  "generatedAt": "2026-11-15T14:43:20.987Z",
+  "summary": {
+    "booksCount": 321,
+    "gamesCount": 21,
+    "vinylsCount": 59,
+    "totalCount": 401
+  },
+  "books": [
+    {
+      "file": "book_1.webp",
+      "path": "/media/books/book_1.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_10.webp",
+      "path": "/media/books/book_10.webp",
+      "sizeKb": 24
+    },
+    {
+      "file": "book_100.webp",
+      "path": "/media/books/book_100.webp",
+      "sizeKb": 55
+    },
+    {
+      "file": "book_101.webp",
+      "path": "/media/books/book_101.webp",
+      "sizeKb": 55
+    },
+    {
+      "file": "book_102.webp",
+      "path": "/media/books/book_102.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_103.webp",
+      "path": "/media/books/book_103.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_104.webp",
+      "path": "/media/books/book_104.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_105.webp",
+      "path": "/media/books/book_105.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_106.webp",
+      "path": "/media/books/book_106.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_107.webp",
+      "path": "/media/books/book_107.webp",
+      "sizeKb": 28
+    },
+    {
+      "file": "book_108.webp",
+      "path": "/media/books/book_108.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_109.webp",
+      "path": "/media/books/book_109.webp",
+      "sizeKb": 8
+    },
+    {
+      "file": "book_11.webp",
+      "path": "/media/books/book_11.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_110.webp",
+      "path": "/media/books/book_110.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_111.webp",
+      "path": "/media/books/book_111.webp",
+      "sizeKb": 32
+    },
+    {
+      "file": "book_112.webp",
+      "path": "/media/books/book_112.webp",
+      "sizeKb": 27
+    },
+    {
+      "file": "book_113.webp",
+      "path": "/media/books/book_113.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_114.webp",
+      "path": "/media/books/book_114.webp",
+      "sizeKb": 19
+    },
+    {
+      "file": "book_115.webp",
+      "path": "/media/books/book_115.webp",
+      "sizeKb": 21
+    },
+    {
+      "file": "book_116.webp",
+      "path": "/media/books/book_116.webp",
+      "sizeKb": 21
+    },
+    {
+      "file": "book_117.webp",
+      "path": "/media/books/book_117.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_118.webp",
+      "path": "/media/books/book_118.webp",
+      "sizeKb": 23
+    },
+    {
+      "file": "book_119.webp",
+      "path": "/media/books/book_119.webp",
+      "sizeKb": 23
+    },
+    {
+      "file": "book_12.webp",
+      "path": "/media/books/book_12.webp",
+      "sizeKb": 34
+    },
+    {
+      "file": "book_120.webp",
+      "path": "/media/books/book_120.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_121.webp",
+      "path": "/media/books/book_121.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_122.webp",
+      "path": "/media/books/book_122.webp",
+      "sizeKb": 6
+    },
+    {
+      "file": "book_123.webp",
+      "path": "/media/books/book_123.webp",
+      "sizeKb": 33
+    },
+    {
+      "file": "book_124.webp",
+      "path": "/media/books/book_124.webp",
+      "sizeKb": 24
+    },
+    {
+      "file": "book_125.webp",
+      "path": "/media/books/book_125.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_126.webp",
+      "path": "/media/books/book_126.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_127.webp",
+      "path": "/media/books/book_127.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_128.webp",
+      "path": "/media/books/book_128.webp",
+      "sizeKb": 17
+    },
+    {
+      "file": "book_129.webp",
+      "path": "/media/books/book_129.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_13.webp",
+      "path": "/media/books/book_13.webp",
+      "sizeKb": 19
+    },
+    {
+      "file": "book_130.webp",
+      "path": "/media/books/book_130.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_131.webp",
+      "path": "/media/books/book_131.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_132.webp",
+      "path": "/media/books/book_132.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_133.webp",
+      "path": "/media/books/book_133.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_134.webp",
+      "path": "/media/books/book_134.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_135.webp",
+      "path": "/media/books/book_135.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_136.webp",
+      "path": "/media/books/book_136.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "book_137.webp",
+      "path": "/media/books/book_137.webp",
+      "sizeKb": 22
+    },
+    {
+      "file": "book_138.webp",
+      "path": "/media/books/book_138.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_139.webp",
+      "path": "/media/books/book_139.webp",
+      "sizeKb": 17
+    },
+    {
+      "file": "book_14.webp",
+      "path": "/media/books/book_14.webp",
+      "sizeKb": 42
+    },
+    {
+      "file": "book_140.webp",
+      "path": "/media/books/book_140.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_141.webp",
+      "path": "/media/books/book_141.webp",
+      "sizeKb": 18
+    },
+    {
+      "file": "book_142.webp",
+      "path": "/media/books/book_142.webp",
+      "sizeKb": 49
+    },
+    {
+      "file": "book_143.webp",
+      "path": "/media/books/book_143.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_144.webp",
+      "path": "/media/books/book_144.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_145.webp",
+      "path": "/media/books/book_145.webp",
+      "sizeKb": 31
+    },
+    {
+      "file": "book_146.webp",
+      "path": "/media/books/book_146.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_147.webp",
+      "path": "/media/books/book_147.webp",
+      "sizeKb": 5
+    },
+    {
+      "file": "book_148.webp",
+      "path": "/media/books/book_148.webp",
+      "sizeKb": 5
+    },
+    {
+      "file": "book_149.webp",
+      "path": "/media/books/book_149.webp",
+      "sizeKb": 7
+    },
+    {
+      "file": "book_15.webp",
+      "path": "/media/books/book_15.webp",
+      "sizeKb": 51
+    },
+    {
+      "file": "book_150.webp",
+      "path": "/media/books/book_150.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_151.webp",
+      "path": "/media/books/book_151.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_152.webp",
+      "path": "/media/books/book_152.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_153.webp",
+      "path": "/media/books/book_153.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_154.webp",
+      "path": "/media/books/book_154.webp",
+      "sizeKb": 24
+    },
+    {
+      "file": "book_155.webp",
+      "path": "/media/books/book_155.webp",
+      "sizeKb": 27
+    },
+    {
+      "file": "book_156.webp",
+      "path": "/media/books/book_156.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_157.webp",
+      "path": "/media/books/book_157.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_158.webp",
+      "path": "/media/books/book_158.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_159.webp",
+      "path": "/media/books/book_159.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_16.webp",
+      "path": "/media/books/book_16.webp",
+      "sizeKb": 57
+    },
+    {
+      "file": "book_160.webp",
+      "path": "/media/books/book_160.webp",
+      "sizeKb": 50
+    },
+    {
+      "file": "book_161.webp",
+      "path": "/media/books/book_161.webp",
+      "sizeKb": 13
+    },
+    {
+      "file": "book_162.webp",
+      "path": "/media/books/book_162.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_163.webp",
+      "path": "/media/books/book_163.webp",
+      "sizeKb": 36
+    },
+    {
+      "file": "book_164.webp",
+      "path": "/media/books/book_164.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_165.webp",
+      "path": "/media/books/book_165.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "book_166.webp",
+      "path": "/media/books/book_166.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_167.webp",
+      "path": "/media/books/book_167.webp",
+      "sizeKb": 41
+    },
+    {
+      "file": "book_168.webp",
+      "path": "/media/books/book_168.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_169.webp",
+      "path": "/media/books/book_169.webp",
+      "sizeKb": 13
+    },
+    {
+      "file": "book_17.webp",
+      "path": "/media/books/book_17.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_170.webp",
+      "path": "/media/books/book_170.webp",
+      "sizeKb": 17
+    },
+    {
+      "file": "book_171.webp",
+      "path": "/media/books/book_171.webp",
+      "sizeKb": 18
+    },
+    {
+      "file": "book_173.webp",
+      "path": "/media/books/book_173.webp",
+      "sizeKb": 6
+    },
+    {
+      "file": "book_174.webp",
+      "path": "/media/books/book_174.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_175.webp",
+      "path": "/media/books/book_175.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_176.webp",
+      "path": "/media/books/book_176.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "book_177.webp",
+      "path": "/media/books/book_177.webp",
+      "sizeKb": 33
+    },
+    {
+      "file": "book_178.webp",
+      "path": "/media/books/book_178.webp",
+      "sizeKb": 5
+    },
+    {
+      "file": "book_179.webp",
+      "path": "/media/books/book_179.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_1791734989642_u0313.webp",
+      "path": "/media/books/book_1791734989642_u0313.webp",
+      "sizeKb": 18
+    },
+    {
+      "file": "book_1791735159767_o3x5p.webp",
+      "path": "/media/books/book_1791735159767_o3x5p.webp",
+      "sizeKb": 6
+    },
+    {
+      "file": "book_1792161477333_ljrzv.webp",
+      "path": "/media/books/book_1792161477333_ljrzv.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_1792179435201_xj524.webp",
+      "path": "/media/books/book_1792179435201_xj524.webp",
+      "sizeKb": 29
+    },
+    {
+      "file": "book_1792497289457_57lbs.webp",
+      "path": "/media/books/book_1792497289457_57lbs.webp",
+      "sizeKb": 29
+    },
+    {
+      "file": "book_1792844433562_s4k3d.webp",
+      "path": "/media/books/book_1792844433562_s4k3d.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_1792844599644_rvfox.webp",
+      "path": "/media/books/book_1792844599644_rvfox.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_1792844664467_jxaml.webp",
+      "path": "/media/books/book_1792844664467_jxaml.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_1792844769699_hd8md.webp",
+      "path": "/media/books/book_1792844769699_hd8md.webp",
+      "sizeKb": 5
+    },
+    {
+      "file": "book_1792844894635_00h4h.webp",
+      "path": "/media/books/book_1792844894635_00h4h.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_1792844971484_rei35.webp",
+      "path": "/media/books/book_1792844971484_rei35.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_1792845048522_bnnu5.webp",
+      "path": "/media/books/book_1792845048522_bnnu5.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_1792845195377_wu6k4.webp",
+      "path": "/media/books/book_1792845195377_wu6k4.webp",
+      "sizeKb": 32
+    },
+    {
+      "file": "book_1792845328788_0u8qj.webp",
+      "path": "/media/books/book_1792845328788_0u8qj.webp",
+      "sizeKb": 17
+    },
+    {
+      "file": "book_1792845389215_7rw9p.webp",
+      "path": "/media/books/book_1792845389215_7rw9p.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_1792845511209_xoc3v.webp",
+      "path": "/media/books/book_1792845511209_xoc3v.webp",
+      "sizeKb": 19
+    },
+    {
+      "file": "book_1792845590599_t4sz3.webp",
+      "path": "/media/books/book_1792845590599_t4sz3.webp",
+      "sizeKb": 13
+    },
+    {
+      "file": "book_1792845656126_tkf4o.webp",
+      "path": "/media/books/book_1792845656126_tkf4o.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_1792845772425_1clrn.webp",
+      "path": "/media/books/book_1792845772425_1clrn.webp",
+      "sizeKb": 13
+    },
+    {
+      "file": "book_1792845968494_bw77t.webp",
+      "path": "/media/books/book_1792845968494_bw77t.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_1794312138686_kktnv.webp",
+      "path": "/media/books/book_1794312138686_kktnv.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_1794312201667_fmtob.webp",
+      "path": "/media/books/book_1794312201667_fmtob.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_1794312302943_mwdgh.webp",
+      "path": "/media/books/book_1794312302943_mwdgh.webp",
+      "sizeKb": 7
+    },
+    {
+      "file": "book_18.webp",
+      "path": "/media/books/book_18.webp",
+      "sizeKb": 22
+    },
+    {
+      "file": "book_180.webp",
+      "path": "/media/books/book_180.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_181.webp",
+      "path": "/media/books/book_181.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_182.webp",
+      "path": "/media/books/book_182.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_183.webp",
+      "path": "/media/books/book_183.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_184.webp",
+      "path": "/media/books/book_184.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_185.webp",
+      "path": "/media/books/book_185.webp",
+      "sizeKb": 70
+    },
+    {
+      "file": "book_186.webp",
+      "path": "/media/books/book_186.webp",
+      "sizeKb": 17
+    },
+    {
+      "file": "book_187.webp",
+      "path": "/media/books/book_187.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_188.webp",
+      "path": "/media/books/book_188.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_189.webp",
+      "path": "/media/books/book_189.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_19.webp",
+      "path": "/media/books/book_19.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_190.webp",
+      "path": "/media/books/book_190.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_191.webp",
+      "path": "/media/books/book_191.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_192.webp",
+      "path": "/media/books/book_192.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_193.webp",
+      "path": "/media/books/book_193.webp",
+      "sizeKb": 8
+    },
+    {
+      "file": "book_194.webp",
+      "path": "/media/books/book_194.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_195.webp",
+      "path": "/media/books/book_195.webp",
+      "sizeKb": 8
+    },
+    {
+      "file": "book_196.webp",
+      "path": "/media/books/book_196.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_197.webp",
+      "path": "/media/books/book_197.webp",
+      "sizeKb": 59
+    },
+    {
+      "file": "book_198.webp",
+      "path": "/media/books/book_198.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_199.webp",
+      "path": "/media/books/book_199.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_2.webp",
+      "path": "/media/books/book_2.webp",
+      "sizeKb": 24
+    },
+    {
+      "file": "book_20.webp",
+      "path": "/media/books/book_20.webp",
+      "sizeKb": 13
+    },
+    {
+      "file": "book_200.webp",
+      "path": "/media/books/book_200.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_201.webp",
+      "path": "/media/books/book_201.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "book_202.webp",
+      "path": "/media/books/book_202.webp",
+      "sizeKb": 7
+    },
+    {
+      "file": "book_203.webp",
+      "path": "/media/books/book_203.webp",
+      "sizeKb": 7
+    },
+    {
+      "file": "book_204.webp",
+      "path": "/media/books/book_204.webp",
+      "sizeKb": 7
+    },
+    {
+      "file": "book_205.webp",
+      "path": "/media/books/book_205.webp",
+      "sizeKb": 7
+    },
+    {
+      "file": "book_206.webp",
+      "path": "/media/books/book_206.webp",
+      "sizeKb": 7
+    },
+    {
+      "file": "book_207.webp",
+      "path": "/media/books/book_207.webp",
+      "sizeKb": 28
+    },
+    {
+      "file": "book_208.webp",
+      "path": "/media/books/book_208.webp",
+      "sizeKb": 26
+    },
+    {
+      "file": "book_209.webp",
+      "path": "/media/books/book_209.webp",
+      "sizeKb": 24
+    },
+    {
+      "file": "book_21.webp",
+      "path": "/media/books/book_21.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_210.webp",
+      "path": "/media/books/book_210.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_211.webp",
+      "path": "/media/books/book_211.webp",
+      "sizeKb": 18
+    },
+    {
+      "file": "book_212.webp",
+      "path": "/media/books/book_212.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_213.webp",
+      "path": "/media/books/book_213.webp",
+      "sizeKb": 7
+    },
+    {
+      "file": "book_214.webp",
+      "path": "/media/books/book_214.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_215.webp",
+      "path": "/media/books/book_215.webp",
+      "sizeKb": 13
+    },
+    {
+      "file": "book_216.webp",
+      "path": "/media/books/book_216.webp",
+      "sizeKb": 13
+    },
+    {
+      "file": "book_217.webp",
+      "path": "/media/books/book_217.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_218.webp",
+      "path": "/media/books/book_218.webp",
+      "sizeKb": 22
+    },
+    {
+      "file": "book_219.webp",
+      "path": "/media/books/book_219.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_22.webp",
+      "path": "/media/books/book_22.webp",
+      "sizeKb": 36
+    },
+    {
+      "file": "book_220.webp",
+      "path": "/media/books/book_220.webp",
+      "sizeKb": 29
+    },
+    {
+      "file": "book_221.webp",
+      "path": "/media/books/book_221.webp",
+      "sizeKb": 7
+    },
+    {
+      "file": "book_223.webp",
+      "path": "/media/books/book_223.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_224.webp",
+      "path": "/media/books/book_224.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_225.webp",
+      "path": "/media/books/book_225.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_226.webp",
+      "path": "/media/books/book_226.webp",
+      "sizeKb": 13
+    },
+    {
+      "file": "book_227.webp",
+      "path": "/media/books/book_227.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_228.webp",
+      "path": "/media/books/book_228.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_229.webp",
+      "path": "/media/books/book_229.webp",
+      "sizeKb": 32
+    },
+    {
+      "file": "book_23.webp",
+      "path": "/media/books/book_23.webp",
+      "sizeKb": 13
+    },
+    {
+      "file": "book_230.webp",
+      "path": "/media/books/book_230.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "book_231.webp",
+      "path": "/media/books/book_231.webp",
+      "sizeKb": 21
+    },
+    {
+      "file": "book_232.webp",
+      "path": "/media/books/book_232.webp",
+      "sizeKb": 21
+    },
+    {
+      "file": "book_233.webp",
+      "path": "/media/books/book_233.webp",
+      "sizeKb": 21
+    },
+    {
+      "file": "book_234.webp",
+      "path": "/media/books/book_234.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "book_235.webp",
+      "path": "/media/books/book_235.webp",
+      "sizeKb": 22
+    },
+    {
+      "file": "book_236.webp",
+      "path": "/media/books/book_236.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_237.webp",
+      "path": "/media/books/book_237.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_238.webp",
+      "path": "/media/books/book_238.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_239.webp",
+      "path": "/media/books/book_239.webp",
+      "sizeKb": 73
+    },
+    {
+      "file": "book_24.webp",
+      "path": "/media/books/book_24.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_240.webp",
+      "path": "/media/books/book_240.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_241.webp",
+      "path": "/media/books/book_241.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_242.webp",
+      "path": "/media/books/book_242.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_243.webp",
+      "path": "/media/books/book_243.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_244.webp",
+      "path": "/media/books/book_244.webp",
+      "sizeKb": 4
+    },
+    {
+      "file": "book_245.webp",
+      "path": "/media/books/book_245.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_246.webp",
+      "path": "/media/books/book_246.webp",
+      "sizeKb": 17
+    },
+    {
+      "file": "book_247.webp",
+      "path": "/media/books/book_247.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_248.webp",
+      "path": "/media/books/book_248.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_249.webp",
+      "path": "/media/books/book_249.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_25.webp",
+      "path": "/media/books/book_25.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_250.webp",
+      "path": "/media/books/book_250.webp",
+      "sizeKb": 23
+    },
+    {
+      "file": "book_251.webp",
+      "path": "/media/books/book_251.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_252.webp",
+      "path": "/media/books/book_252.webp",
+      "sizeKb": 4
+    },
+    {
+      "file": "book_253.webp",
+      "path": "/media/books/book_253.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_254.webp",
+      "path": "/media/books/book_254.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_255.webp",
+      "path": "/media/books/book_255.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_256.webp",
+      "path": "/media/books/book_256.webp",
+      "sizeKb": 33
+    },
+    {
+      "file": "book_257.webp",
+      "path": "/media/books/book_257.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_258.webp",
+      "path": "/media/books/book_258.webp",
+      "sizeKb": 30
+    },
+    {
+      "file": "book_259.webp",
+      "path": "/media/books/book_259.webp",
+      "sizeKb": 4
+    },
+    {
+      "file": "book_26.webp",
+      "path": "/media/books/book_26.webp",
+      "sizeKb": 38
+    },
+    {
+      "file": "book_260.webp",
+      "path": "/media/books/book_260.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_261.webp",
+      "path": "/media/books/book_261.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_262.webp",
+      "path": "/media/books/book_262.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_263.webp",
+      "path": "/media/books/book_263.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_264.webp",
+      "path": "/media/books/book_264.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_265.webp",
+      "path": "/media/books/book_265.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_266.webp",
+      "path": "/media/books/book_266.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_267.webp",
+      "path": "/media/books/book_267.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_269.webp",
+      "path": "/media/books/book_269.webp",
+      "sizeKb": 64
+    },
+    {
+      "file": "book_27.webp",
+      "path": "/media/books/book_27.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_270.webp",
+      "path": "/media/books/book_270.webp",
+      "sizeKb": 17
+    },
+    {
+      "file": "book_271.webp",
+      "path": "/media/books/book_271.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_272.webp",
+      "path": "/media/books/book_272.webp",
+      "sizeKb": 18
+    },
+    {
+      "file": "book_273.webp",
+      "path": "/media/books/book_273.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "book_274.webp",
+      "path": "/media/books/book_274.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_275.webp",
+      "path": "/media/books/book_275.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_276.webp",
+      "path": "/media/books/book_276.webp",
+      "sizeKb": 51
+    },
+    {
+      "file": "book_277.webp",
+      "path": "/media/books/book_277.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_278.webp",
+      "path": "/media/books/book_278.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_279.webp",
+      "path": "/media/books/book_279.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_28.webp",
+      "path": "/media/books/book_28.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "book_280.webp",
+      "path": "/media/books/book_280.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_281.webp",
+      "path": "/media/books/book_281.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_282.webp",
+      "path": "/media/books/book_282.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_283.webp",
+      "path": "/media/books/book_283.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_284.webp",
+      "path": "/media/books/book_284.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_285.webp",
+      "path": "/media/books/book_285.webp",
+      "sizeKb": 32
+    },
+    {
+      "file": "book_286.webp",
+      "path": "/media/books/book_286.webp",
+      "sizeKb": 27
+    },
+    {
+      "file": "book_287.webp",
+      "path": "/media/books/book_287.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_288.webp",
+      "path": "/media/books/book_288.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_289.webp",
+      "path": "/media/books/book_289.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_29.webp",
+      "path": "/media/books/book_29.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_290.webp",
+      "path": "/media/books/book_290.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_291.webp",
+      "path": "/media/books/book_291.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_292.webp",
+      "path": "/media/books/book_292.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_293.webp",
+      "path": "/media/books/book_293.webp",
+      "sizeKb": 19
+    },
+    {
+      "file": "book_294.webp",
+      "path": "/media/books/book_294.webp",
+      "sizeKb": 30
+    },
+    {
+      "file": "book_295.webp",
+      "path": "/media/books/book_295.webp",
+      "sizeKb": 6
+    },
+    {
+      "file": "book_296.webp",
+      "path": "/media/books/book_296.webp",
+      "sizeKb": 8
+    },
+    {
+      "file": "book_297.webp",
+      "path": "/media/books/book_297.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_298.webp",
+      "path": "/media/books/book_298.webp",
+      "sizeKb": 6
+    },
+    {
+      "file": "book_299.webp",
+      "path": "/media/books/book_299.webp",
+      "sizeKb": 17
+    },
+    {
+      "file": "book_3.webp",
+      "path": "/media/books/book_3.webp",
+      "sizeKb": 25
+    },
+    {
+      "file": "book_30.webp",
+      "path": "/media/books/book_30.webp",
+      "sizeKb": 40
+    },
+    {
+      "file": "book_300.webp",
+      "path": "/media/books/book_300.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_301.webp",
+      "path": "/media/books/book_301.webp",
+      "sizeKb": 66
+    },
+    {
+      "file": "book_31.webp",
+      "path": "/media/books/book_31.webp",
+      "sizeKb": 36
+    },
+    {
+      "file": "book_32.webp",
+      "path": "/media/books/book_32.webp",
+      "sizeKb": 60
+    },
+    {
+      "file": "book_33.webp",
+      "path": "/media/books/book_33.webp",
+      "sizeKb": 19
+    },
+    {
+      "file": "book_34.webp",
+      "path": "/media/books/book_34.webp",
+      "sizeKb": 22
+    },
+    {
+      "file": "book_35.webp",
+      "path": "/media/books/book_35.webp",
+      "sizeKb": 57
+    },
+    {
+      "file": "book_36.webp",
+      "path": "/media/books/book_36.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_37.webp",
+      "path": "/media/books/book_37.webp",
+      "sizeKb": 8
+    },
+    {
+      "file": "book_38.webp",
+      "path": "/media/books/book_38.webp",
+      "sizeKb": 5
+    },
+    {
+      "file": "book_39.webp",
+      "path": "/media/books/book_39.webp",
+      "sizeKb": 65
+    },
+    {
+      "file": "book_4.webp",
+      "path": "/media/books/book_4.webp",
+      "sizeKb": 48
+    },
+    {
+      "file": "book_40.webp",
+      "path": "/media/books/book_40.webp",
+      "sizeKb": 31
+    },
+    {
+      "file": "book_41.webp",
+      "path": "/media/books/book_41.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_42.webp",
+      "path": "/media/books/book_42.webp",
+      "sizeKb": 48
+    },
+    {
+      "file": "book_43.webp",
+      "path": "/media/books/book_43.webp",
+      "sizeKb": 19
+    },
+    {
+      "file": "book_44.webp",
+      "path": "/media/books/book_44.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_45.webp",
+      "path": "/media/books/book_45.webp",
+      "sizeKb": 13
+    },
+    {
+      "file": "book_46.webp",
+      "path": "/media/books/book_46.webp",
+      "sizeKb": 40
+    },
+    {
+      "file": "book_47.webp",
+      "path": "/media/books/book_47.webp",
+      "sizeKb": 32
+    },
+    {
+      "file": "book_48.webp",
+      "path": "/media/books/book_48.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "book_49.webp",
+      "path": "/media/books/book_49.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_5.webp",
+      "path": "/media/books/book_5.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_50.webp",
+      "path": "/media/books/book_50.webp",
+      "sizeKb": 58
+    },
+    {
+      "file": "book_51.webp",
+      "path": "/media/books/book_51.webp",
+      "sizeKb": 13
+    },
+    {
+      "file": "book_52.webp",
+      "path": "/media/books/book_52.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_53.webp",
+      "path": "/media/books/book_53.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_54.webp",
+      "path": "/media/books/book_54.webp",
+      "sizeKb": 27
+    },
+    {
+      "file": "book_55.webp",
+      "path": "/media/books/book_55.webp",
+      "sizeKb": 21
+    },
+    {
+      "file": "book_56.webp",
+      "path": "/media/books/book_56.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_57.webp",
+      "path": "/media/books/book_57.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_58.webp",
+      "path": "/media/books/book_58.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_59.webp",
+      "path": "/media/books/book_59.webp",
+      "sizeKb": 5
+    },
+    {
+      "file": "book_6.webp",
+      "path": "/media/books/book_6.webp",
+      "sizeKb": 24
+    },
+    {
+      "file": "book_60.webp",
+      "path": "/media/books/book_60.webp",
+      "sizeKb": 27
+    },
+    {
+      "file": "book_61.webp",
+      "path": "/media/books/book_61.webp",
+      "sizeKb": 30
+    },
+    {
+      "file": "book_62.webp",
+      "path": "/media/books/book_62.webp",
+      "sizeKb": 30
+    },
+    {
+      "file": "book_63.webp",
+      "path": "/media/books/book_63.webp",
+      "sizeKb": 43
+    },
+    {
+      "file": "book_64.webp",
+      "path": "/media/books/book_64.webp",
+      "sizeKb": 19
+    },
+    {
+      "file": "book_65.webp",
+      "path": "/media/books/book_65.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_66.webp",
+      "path": "/media/books/book_66.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_67.webp",
+      "path": "/media/books/book_67.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "book_68.webp",
+      "path": "/media/books/book_68.webp",
+      "sizeKb": 13
+    },
+    {
+      "file": "book_69.webp",
+      "path": "/media/books/book_69.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_7.webp",
+      "path": "/media/books/book_7.webp",
+      "sizeKb": 35
+    },
+    {
+      "file": "book_70.webp",
+      "path": "/media/books/book_70.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_71.webp",
+      "path": "/media/books/book_71.webp",
+      "sizeKb": 17
+    },
+    {
+      "file": "book_72.webp",
+      "path": "/media/books/book_72.webp",
+      "sizeKb": 47
+    },
+    {
+      "file": "book_73.webp",
+      "path": "/media/books/book_73.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_74.webp",
+      "path": "/media/books/book_74.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "book_75.webp",
+      "path": "/media/books/book_75.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_76.webp",
+      "path": "/media/books/book_76.webp",
+      "sizeKb": 60
+    },
+    {
+      "file": "book_77.webp",
+      "path": "/media/books/book_77.webp",
+      "sizeKb": 65
+    },
+    {
+      "file": "book_78.webp",
+      "path": "/media/books/book_78.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_79.webp",
+      "path": "/media/books/book_79.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_8.webp",
+      "path": "/media/books/book_8.webp",
+      "sizeKb": 17
+    },
+    {
+      "file": "book_80.webp",
+      "path": "/media/books/book_80.webp",
+      "sizeKb": 19
+    },
+    {
+      "file": "book_81.webp",
+      "path": "/media/books/book_81.webp",
+      "sizeKb": 19
+    },
+    {
+      "file": "book_82.webp",
+      "path": "/media/books/book_82.webp",
+      "sizeKb": 19
+    },
+    {
+      "file": "book_83.webp",
+      "path": "/media/books/book_83.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "book_84.webp",
+      "path": "/media/books/book_84.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_85.webp",
+      "path": "/media/books/book_85.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_86.webp",
+      "path": "/media/books/book_86.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "book_87.webp",
+      "path": "/media/books/book_87.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "book_88.webp",
+      "path": "/media/books/book_88.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "book_89.webp",
+      "path": "/media/books/book_89.webp",
+      "sizeKb": 8
+    },
+    {
+      "file": "book_9.webp",
+      "path": "/media/books/book_9.webp",
+      "sizeKb": 52
+    },
+    {
+      "file": "book_90.webp",
+      "path": "/media/books/book_90.webp",
+      "sizeKb": 30
+    },
+    {
+      "file": "book_91.webp",
+      "path": "/media/books/book_91.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_92.webp",
+      "path": "/media/books/book_92.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "book_93.webp",
+      "path": "/media/books/book_93.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "book_94.webp",
+      "path": "/media/books/book_94.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "book_95.webp",
+      "path": "/media/books/book_95.webp",
+      "sizeKb": 44
+    },
+    {
+      "file": "book_96.webp",
+      "path": "/media/books/book_96.webp",
+      "sizeKb": 44
+    },
+    {
+      "file": "book_97.webp",
+      "path": "/media/books/book_97.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "book_98.webp",
+      "path": "/media/books/book_98.webp",
+      "sizeKb": 30
+    },
+    {
+      "file": "book_99.webp",
+      "path": "/media/books/book_99.webp",
+      "sizeKb": 55
+    }
+  ],
+  "games": [
+    {
+      "file": "game_1791454658242_pto6i.webp",
+      "path": "/media/games/game_1791454658242_pto6i.webp",
+      "sizeKb": 28
+    },
+    {
+      "file": "game_1791454908475_pibbt.webp",
+      "path": "/media/games/game_1791454908475_pibbt.webp",
+      "sizeKb": 30
+    },
+    {
+      "file": "game_1791455089500_69a6x.webp",
+      "path": "/media/games/game_1791455089500_69a6x.webp",
+      "sizeKb": 18
+    },
+    {
+      "file": "game_1791455235437_a9vce.webp",
+      "path": "/media/games/game_1791455235437_a9vce.webp",
+      "sizeKb": 29
+    },
+    {
+      "file": "game_1791483148994_wf6vc.webp",
+      "path": "/media/games/game_1791483148994_wf6vc.webp",
+      "sizeKb": 22
+    },
+    {
+      "file": "game_1791572192455_po11f.webp",
+      "path": "/media/games/game_1791572192455_po11f.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "game_1791573595421_rmsib.webp",
+      "path": "/media/games/game_1791573595421_rmsib.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "game_1791574009465_htg8d.webp",
+      "path": "/media/games/game_1791574009465_htg8d.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "game_1791574140999_32lue.webp",
+      "path": "/media/games/game_1791574140999_32lue.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "game_1791574465878_ynwum.webp",
+      "path": "/media/games/game_1791574465878_ynwum.webp",
+      "sizeKb": 31
+    },
+    {
+      "file": "game_1791574909639_mblp5.webp",
+      "path": "/media/games/game_1791574909639_mblp5.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "game_1791575007028_1zuzx.webp",
+      "path": "/media/games/game_1791575007028_1zuzx.webp",
+      "sizeKb": 23
+    },
+    {
+      "file": "game_1791575162301_4tzmv.webp",
+      "path": "/media/games/game_1791575162301_4tzmv.webp",
+      "sizeKb": 22
+    },
+    {
+      "file": "game_1791575270339_zkucl.webp",
+      "path": "/media/games/game_1791575270339_zkucl.webp",
+      "sizeKb": 24
+    },
+    {
+      "file": "game_1791575367172_mws83.webp",
+      "path": "/media/games/game_1791575367172_mws83.webp",
+      "sizeKb": 32
+    },
+    {
+      "file": "game_1791575458356_uy6w5.webp",
+      "path": "/media/games/game_1791575458356_uy6w5.webp",
+      "sizeKb": 29
+    },
+    {
+      "file": "game_1791575584025_oj0s3.webp",
+      "path": "/media/games/game_1791575584025_oj0s3.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "game_1791575705172_8pqwo.webp",
+      "path": "/media/games/game_1791575705172_8pqwo.webp",
+      "sizeKb": 31
+    },
+    {
+      "file": "game_1791575793945_9truh.webp",
+      "path": "/media/games/game_1791575793945_9truh.webp",
+      "sizeKb": 25
+    },
+    {
+      "file": "game_1791576177377_cjmzl.webp",
+      "path": "/media/games/game_1791576177377_cjmzl.webp",
+      "sizeKb": 21
+    },
+    {
+      "file": "game_1791622916329_iark5.webp",
+      "path": "/media/games/game_1791622916329_iark5.webp",
+      "sizeKb": 17
+    }
+  ],
+  "vinyls": [
+    {
+      "file": "vinyl_10_5k6xg.webp",
+      "path": "/media/vinyls/vinyl_10_5k6xg.webp",
+      "sizeKb": 36
+    },
+    {
+      "file": "vinyl_11_7dcm0.webp",
+      "path": "/media/vinyls/vinyl_11_7dcm0.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "vinyl_12_sql4n.webp",
+      "path": "/media/vinyls/vinyl_12_sql4n.webp",
+      "sizeKb": 7
+    },
+    {
+      "file": "vinyl_13_fvx6i.webp",
+      "path": "/media/vinyls/vinyl_13_fvx6i.webp",
+      "sizeKb": 8
+    },
+    {
+      "file": "vinyl_14_jdmcz.webp",
+      "path": "/media/vinyls/vinyl_14_jdmcz.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "vinyl_15_fghiq.webp",
+      "path": "/media/vinyls/vinyl_15_fghiq.webp",
+      "sizeKb": 17
+    },
+    {
+      "file": "vinyl_16_ous1e.webp",
+      "path": "/media/vinyls/vinyl_16_ous1e.webp",
+      "sizeKb": 41
+    },
+    {
+      "file": "vinyl_1790945540430_0mx9q.webp",
+      "path": "/media/vinyls/vinyl_1790945540430_0mx9q.webp",
+      "sizeKb": 30
+    },
+    {
+      "file": "vinyl_1790945620241_umthw.webp",
+      "path": "/media/vinyls/vinyl_1790945620241_umthw.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "vinyl_1791734822539_2dmi7.webp",
+      "path": "/media/vinyls/vinyl_1791734822539_2dmi7.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "vinyl_1791734883815_9c9xg.webp",
+      "path": "/media/vinyls/vinyl_1791734883815_9c9xg.webp",
+      "sizeKb": 10
+    },
+    {
+      "file": "vinyl_17_38a1x.webp",
+      "path": "/media/vinyls/vinyl_17_38a1x.webp",
+      "sizeKb": 30
+    },
+    {
+      "file": "vinyl_18_3w9os.webp",
+      "path": "/media/vinyls/vinyl_18_3w9os.webp",
+      "sizeKb": 23
+    },
+    {
+      "file": "vinyl_19_dr7v5.webp",
+      "path": "/media/vinyls/vinyl_19_dr7v5.webp",
+      "sizeKb": 21
+    },
+    {
+      "file": "vinyl_1_86chw.webp",
+      "path": "/media/vinyls/vinyl_1_86chw.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "vinyl_20_fc62q.webp",
+      "path": "/media/vinyls/vinyl_20_fc62q.webp",
+      "sizeKb": 1
+    },
+    {
+      "file": "vinyl_21_i94e8.webp",
+      "path": "/media/vinyls/vinyl_21_i94e8.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "vinyl_22_8dovr.webp",
+      "path": "/media/vinyls/vinyl_22_8dovr.webp",
+      "sizeKb": 22
+    },
+    {
+      "file": "vinyl_23_14xwd.webp",
+      "path": "/media/vinyls/vinyl_23_14xwd.webp",
+      "sizeKb": 15
+    },
+    {
+      "file": "vinyl_24_wwgvx.webp",
+      "path": "/media/vinyls/vinyl_24_wwgvx.webp",
+      "sizeKb": 7
+    },
+    {
+      "file": "vinyl_25_p5xfv.webp",
+      "path": "/media/vinyls/vinyl_25_p5xfv.webp",
+      "sizeKb": 22
+    },
+    {
+      "file": "vinyl_26_o8vww.webp",
+      "path": "/media/vinyls/vinyl_26_o8vww.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "vinyl_27_y1ft1.webp",
+      "path": "/media/vinyls/vinyl_27_y1ft1.webp",
+      "sizeKb": 20
+    },
+    {
+      "file": "vinyl_28_vfdyv.webp",
+      "path": "/media/vinyls/vinyl_28_vfdyv.webp",
+      "sizeKb": 22
+    },
+    {
+      "file": "vinyl_29_j91yz.webp",
+      "path": "/media/vinyls/vinyl_29_j91yz.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "vinyl_2_ck158.webp",
+      "path": "/media/vinyls/vinyl_2_ck158.webp",
+      "sizeKb": 30
+    },
+    {
+      "file": "vinyl_30_mhe5v.webp",
+      "path": "/media/vinyls/vinyl_30_mhe5v.webp",
+      "sizeKb": 24
+    },
+    {
+      "file": "vinyl_31_xzs1t.webp",
+      "path": "/media/vinyls/vinyl_31_xzs1t.webp",
+      "sizeKb": 32
+    },
+    {
+      "file": "vinyl_32_0iua8.webp",
+      "path": "/media/vinyls/vinyl_32_0iua8.webp",
+      "sizeKb": 11
+    },
+    {
+      "file": "vinyl_33_px6hw.webp",
+      "path": "/media/vinyls/vinyl_33_px6hw.webp",
+      "sizeKb": 7
+    },
+    {
+      "file": "vinyl_34_q8p03.webp",
+      "path": "/media/vinyls/vinyl_34_q8p03.webp",
+      "sizeKb": 43
+    },
+    {
+      "file": "vinyl_35_0y6w6.webp",
+      "path": "/media/vinyls/vinyl_35_0y6w6.webp",
+      "sizeKb": 31
+    },
+    {
+      "file": "vinyl_36_qwrqa.webp",
+      "path": "/media/vinyls/vinyl_36_qwrqa.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "vinyl_37_6gpx3.webp",
+      "path": "/media/vinyls/vinyl_37_6gpx3.webp",
+      "sizeKb": 40
+    },
+    {
+      "file": "vinyl_38_7amrm.webp",
+      "path": "/media/vinyls/vinyl_38_7amrm.webp",
+      "sizeKb": 24
+    },
+    {
+      "file": "vinyl_39_ve7pm.webp",
+      "path": "/media/vinyls/vinyl_39_ve7pm.webp",
+      "sizeKb": 5
+    },
+    {
+      "file": "vinyl_3_igiqx.webp",
+      "path": "/media/vinyls/vinyl_3_igiqx.webp",
+      "sizeKb": 18
+    },
+    {
+      "file": "vinyl_40_c9edj.webp",
+      "path": "/media/vinyls/vinyl_40_c9edj.webp",
+      "sizeKb": 32
+    },
+    {
+      "file": "vinyl_41_9btj1.webp",
+      "path": "/media/vinyls/vinyl_41_9btj1.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "vinyl_42_spa7c.webp",
+      "path": "/media/vinyls/vinyl_42_spa7c.webp",
+      "sizeKb": 25
+    },
+    {
+      "file": "vinyl_43_l0zu5.webp",
+      "path": "/media/vinyls/vinyl_43_l0zu5.webp",
+      "sizeKb": 47
+    },
+    {
+      "file": "vinyl_44_i45x2.webp",
+      "path": "/media/vinyls/vinyl_44_i45x2.webp",
+      "sizeKb": 34
+    },
+    {
+      "file": "vinyl_45_teo2f.webp",
+      "path": "/media/vinyls/vinyl_45_teo2f.webp",
+      "sizeKb": 23
+    },
+    {
+      "file": "vinyl_46_cgarp.webp",
+      "path": "/media/vinyls/vinyl_46_cgarp.webp",
+      "sizeKb": 36
+    },
+    {
+      "file": "vinyl_47_e5wxc.webp",
+      "path": "/media/vinyls/vinyl_47_e5wxc.webp",
+      "sizeKb": 8
+    },
+    {
+      "file": "vinyl_48_e34a5.webp",
+      "path": "/media/vinyls/vinyl_48_e34a5.webp",
+      "sizeKb": 8
+    },
+    {
+      "file": "vinyl_49_4z2dr.webp",
+      "path": "/media/vinyls/vinyl_49_4z2dr.webp",
+      "sizeKb": 12
+    },
+    {
+      "file": "vinyl_4_amfvq.webp",
+      "path": "/media/vinyls/vinyl_4_amfvq.webp",
+      "sizeKb": 14
+    },
+    {
+      "file": "vinyl_50_99scp.webp",
+      "path": "/media/vinyls/vinyl_50_99scp.webp",
+      "sizeKb": 24
+    },
+    {
+      "file": "vinyl_51_qw5jj.webp",
+      "path": "/media/vinyls/vinyl_51_qw5jj.webp",
+      "sizeKb": 21
+    },
+    {
+      "file": "vinyl_52_chexs.webp",
+      "path": "/media/vinyls/vinyl_52_chexs.webp",
+      "sizeKb": 23
+    },
+    {
+      "file": "vinyl_53_we8k8.webp",
+      "path": "/media/vinyls/vinyl_53_we8k8.webp",
+      "sizeKb": 19
+    },
+    {
+      "file": "vinyl_54_wspwr.webp",
+      "path": "/media/vinyls/vinyl_54_wspwr.webp",
+      "sizeKb": 23
+    },
+    {
+      "file": "vinyl_55_n9gyv.webp",
+      "path": "/media/vinyls/vinyl_55_n9gyv.webp",
+      "sizeKb": 9
+    },
+    {
+      "file": "vinyl_5_8gewr.webp",
+      "path": "/media/vinyls/vinyl_5_8gewr.webp",
+      "sizeKb": 28
+    },
+    {
+      "file": "vinyl_6_oyxgc.webp",
+      "path": "/media/vinyls/vinyl_6_oyxgc.webp",
+      "sizeKb": 16
+    },
+    {
+      "file": "vinyl_7_eksuw.webp",
+      "path": "/media/vinyls/vinyl_7_eksuw.webp",
+      "sizeKb": 19
+    },
+    {
+      "file": "vinyl_8_txmje.webp",
+      "path": "/media/vinyls/vinyl_8_txmje.webp",
+      "sizeKb": 26
+    },
+    {
+      "file": "vinyl_9_uvrzs.webp",
+      "path": "/media/vinyls/vinyl_9_uvrzs.webp",
+      "sizeKb": 8
+    }
+  ]
+}
