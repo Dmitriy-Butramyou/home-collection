@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
   RefreshCw,
   Sparkles,
+  Download,
 } from 'lucide-react';
 
 interface AccessControlModalProps {
@@ -65,6 +66,7 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
   const [isLoadingMedia, setIsLoadingMedia] = useState(false);
   const [isLocalizingAll, setIsLocalizingAll] = useState(false);
   const [isRetryingFailed, setIsRetryingFailed] = useState(false);
+  const [isDownloadingArchive, setIsDownloadingArchive] = useState(false);
 
   const fetchAllowedUsers = async () => {
     setIsLoading(true);
@@ -153,6 +155,53 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
       setStatusFeedback({ text: err.message, isError: true });
     } finally {
       setIsRetryingFailed(false);
+    }
+  };
+
+  const handleDownloadArchive = async () => {
+    setIsDownloadingArchive(true);
+    setStatusFeedback(null);
+    try {
+      const res = await fetch('/api/media/download-archive', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+
+      if (!res.ok) {
+        let errMessage = 'Failed to download image archive.';
+        try {
+          const errData = await res.json();
+          if (errData?.error) errMessage = errData.error;
+        } catch {}
+        setStatusFeedback({ text: errMessage, isError: true });
+        return;
+      }
+
+      const fileCountHeader = res.headers.get('X-Archive-File-Count');
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const filenameMatch = disposition.match(/filename="([^"]+)"/i);
+      const today = new Date().toISOString().split('T')[0];
+      const downloadName = filenameMatch?.[1] || `home_collection_images_${today}.zip`;
+
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = downloadName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+
+      const countLabel = fileCountHeader ? `${fileCountHeader} images` : 'all available images';
+      setStatusFeedback({
+        text: `Archive downloaded with ${countLabel} (book/, game/, vinyl/).`,
+      });
+      fetchMediaStatus();
+    } catch (err: any) {
+      setStatusFeedback({ text: err?.message || 'Failed to download archive.', isError: true });
+    } finally {
+      setIsDownloadingArchive(false);
     }
   };
 
@@ -689,12 +738,12 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
                       <span>Refresh</span>
                     </button>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {mediaStatus.failed > 0 && (
                         <button
                           type="button"
                           onClick={handleRetryFailed}
-                          disabled={isRetryingFailed}
+                          disabled={isRetryingFailed || isDownloadingArchive}
                           className="px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/60 rounded-xl border border-rose-200 dark:border-rose-900 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                         >
                           {isRetryingFailed ? (
@@ -708,8 +757,23 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
 
                       <button
                         type="button"
+                        id="btn-download-media-archive"
+                        onClick={handleDownloadArchive}
+                        disabled={isDownloadingArchive || mediaStatus.total === 0}
+                        className="px-3.5 py-2 text-xs font-semibold text-stone-800 dark:text-stone-100 bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 rounded-xl border border-stone-300 dark:border-stone-600 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {isDownloadingArchive ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600 dark:text-amber-400" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                        )}
+                        <span>{isDownloadingArchive ? 'Preparing archive...' : 'Download Archive'}</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={handleLocalizeAll}
-                        disabled={isLocalizingAll || mediaStatus.pending === 0}
+                        disabled={isLocalizingAll || mediaStatus.pending === 0 || isDownloadingArchive}
                         className="px-4 py-2 text-xs font-bold text-white bg-amber-800 hover:bg-amber-900 rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         {isLocalizingAll ? (

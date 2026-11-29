@@ -2264,6 +2264,213 @@ app.post('/api/media/retry-failed', requireAuth, async (req: Request, res: Respo
   });
 });
 
+function sanitizeArchiveFilenameSegment(raw: string): string {
+  return (raw || '')
+    .normalize('NFC')
+    .replace(/\.\.+/g, ' ')
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, ' ')
+    .trim()
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^[._]+|[._]+$/g, '')
+    .slice(0, 140)
+    .replace(/[._]+$/g, '');
+}
+
+function buildUniqueArchiveEntryName(
+  folder: 'book' | 'vinyl' | 'game',
+  parts: Array<string | undefined | null>,
+  fallbackId: string,
+  usedNames: Set<string>
+): string {
+  const sanitizedParts = parts
+    .map((p) => sanitizeArchiveFilenameSegment(p || ''))
+    .filter(Boolean);
+
+  let base = sanitizedParts.join('_');
+  if (!base) {
+    base = sanitizeArchiveFilenameSegment(fallbackId) || 'image';
+  }
+  base = base.slice(0, 150).replace(/[._]+$/g, '') || 'image';
+
+  let candidate = `${folder}/${base}.webp`;
+  let counter = 2;
+  while (usedNames.has(candidate.toLowerCase())) {
+    candidate = `${folder}/${base}_${counter}.webp`;
+    counter++;
+  }
+  usedNames.add(candidate.toLowerCase());
+  return candidate;
+}
+
+async function runTasksWithConcurrency<T>(
+  tasks: Array<() => Promise<T>>,
+  concurrency = 4
+): Promise<T[]> {
+  const results: T[] = new Array(tasks.length);
+  let nextIndex = 0;
+
+  async function worker() {
+    while (nextIndex < tasks.length) {
+      const current = nextIndex++;
+      results[current] = await tasks[current]();
+    }
+  }
+
+  const workerCount = Math.min(concurrency, tasks.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return results;
+}
+
+// Download ZIP Archive of All Optimized Images (Owner Only, 403 for Guests)
+app.get('/api/media/download-archive', requireAuth, async (req: Request, res: Response) => {
+  const user = (req as any).user;
+  if (!user || user.role !== 'admin') {
+    return res.status(403).json({ error: 'Forbidden: Downloading the media archive is restricted to library owners.' });
+  }
+
+  try {
+    const mediaBaseDir = path.resolve(process.cwd(), 'public', 'media');
+    const [vinyls, games] = await Promise.all([getAllVinyls(), getAllGames()]);
+    const books = booksCache;
+
+    type ArchiveWorkItem = {
+      collection: MediaCollectionName;
+      folder: 'book' | 'vinyl' | 'game';
+      item: any;
+      nameParts: Array<string | undefined | null>;
+      updateCallback: (fields: any) => Promise<void>;
+    };
+
+    const allItems: ArchiveWorkItem[] = [
+      ...books.map((b) => ({
+        collection: 'books' as MediaCollectionName,
+        folder: 'book' as const,
+        item: b,
+        nameParts: [b.author, b.title],
+        updateCallback: async (fields: any) => {
+          await updateBookDocument(b.id, fields);
+        },
+      })),
+      ...vinyls.map((v) => ({
+        collection: 'vinyls' as MediaCollectionName,
+        folder: 'vinyl' as const,
+        item: v,
+        nameParts: [v.artist, v.title],
+        updateCallback: async (fields: any) => {
+          await updateVinyl(v.id, fields);
+        },
+      })),
+      ...games.map((g) => ({
+        collection: 'games' as MediaCollectionName,
+        folder: 'game' as const,
+        item: g,
+        nameParts: [g.title],
+        updateCallback: async (fields: any) => {
+          await updateGame(g.id, fields);
+        },
+      })),
+    ];
+
+    // Pre-pass: Fetch and optimize any missing local WebP covers before zipping
+    const missingFetchTasks: Array<() => Promise<void>> = [];
+    for (const entry of allItems) {
+      const safeId = path.basename(String(entry.item.id || ''));
+      if (!safeId) continue;
+      const expectedPath = path.resolve(mediaBaseDir, entry.collection, `${safeId}.webp`);
+      if (!expectedPath.startsWith(mediaBaseDir + path.sep)) continue;
+
+      if (!fs.existsSync(expectedPath)) {
+        const sourceUrl = (entry.item.externalCoverUrl || entry.item.coverUrl || '').trim();
+        if (sourceUrl) {
+          missingFetchTasks.push(async () => {
+            try {
+              await getOrGenerateLocalMedia(entry.collection, entry.item, entry.updateCallback);
+            } catch (err: any) {
+              console.warn(`[MediaArchive] Could not fetch missing cover for ${entry.collection}/${safeId}:`, err?.message || err);
+            }
+          });
+        }
+      }
+    }
+
+    if (missingFetchTasks.length > 0) {
+      console.log(`[MediaArchive] Fetching ${missingFetchTasks.length} missing covers before creating ZIP archive...`);
+      await runTasksWithConcurrency(missingFetchTasks, 4);
+    }
+
+    // Collect verified on-disk WebP files with collision-free Cyrillic-safe filenames
+    const usedNames = new Set<string>();
+    const filesToArchive: Array<{ filePath: string; entryName: string }> = [];
+
+    for (const entry of allItems) {
+      const safeId = path.basename(String(entry.item.id || ''));
+      if (!safeId) continue;
+      const resolvedFilePath = path.resolve(mediaBaseDir, entry.collection, `${safeId}.webp`);
+
+      // Strict path confinement check inside public/media
+      if (!resolvedFilePath.startsWith(mediaBaseDir + path.sep)) {
+        continue;
+      }
+
+      if (fs.existsSync(resolvedFilePath)) {
+        const entryName = buildUniqueArchiveEntryName(
+          entry.folder,
+          entry.nameParts,
+          safeId,
+          usedNames
+        );
+        filesToArchive.push({ filePath: resolvedFilePath, entryName });
+      }
+    }
+
+    if (filesToArchive.length === 0) {
+      return res.status(404).json({ error: 'No cover images are currently available to archive.' });
+    }
+
+    const today = getTodayString();
+    const archiveFilename = `home_collection_images_${today}.zip`;
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${archiveFilename}"`);
+    res.setHeader('X-Archive-File-Count', String(filesToArchive.length));
+    res.setHeader('Cache-Control', 'no-store');
+
+    // WebP files are already compressed; store mode streams quickly with minimal CPU/RAM overhead
+    const archiverMod: any = await import('archiver');
+    const archive =
+      typeof archiverMod.ZipArchive === 'function'
+        ? new archiverMod.ZipArchive({ store: true })
+        : (archiverMod.default || archiverMod)('zip', { store: true });
+
+    archive.on('warning', (warnErr: any) => {
+      console.warn('[MediaArchive] Archiver warning:', warnErr?.message || warnErr);
+    });
+
+    archive.on('error', (archErr: any) => {
+      console.error('[MediaArchive] Archiver error:', archErr);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Failed to generate image archive.' });
+      } else {
+        res.end();
+      }
+    });
+
+    archive.pipe(res);
+
+    for (const fileEntry of filesToArchive) {
+      archive.file(fileEntry.filePath, { name: fileEntry.entryName });
+    }
+
+    await archive.finalize();
+  } catch (err: any) {
+    console.error('[MediaArchive] Failed to build archive:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Failed to prepare image archive: ' + (err?.message || 'Unknown error') });
+    }
+  }
+});
+
 // ================= VITE OR STATIC SERVING =================
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
