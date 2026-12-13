@@ -203,7 +203,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-6 animate-pulse">
         <div className="h-8 w-48 bg-stone-200 rounded-xl" />
         <div className="h-24 w-full bg-white border border-stone-200 rounded-2xl" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 lg:gap-5">
           {[1, 2, 3, 4].map((n) => (
             <div key={n} className="h-64 bg-white border border-stone-200 rounded-2xl" />
           ))}
@@ -538,7 +538,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
 
       {/* Items Grid / List */}
       {loadingItems && !itemsData ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 lg:gap-5">
           {[1, 2, 3, 4].map((n) => (
             <div key={n} className="h-64 rounded-2xl bg-white border border-stone-200 animate-pulse" />
           ))}
@@ -577,7 +577,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
           )}
         </div>
       ) : viewMode === 'grid' ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 lg:gap-5">
           {items.map((item) => (
             <DynamicItemCard
               key={item.id}

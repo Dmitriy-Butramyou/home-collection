@@ -70,14 +70,14 @@ export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
         className="group bg-white border border-stone-200/90 hover:border-stone-300 rounded-2xl p-3.5 shadow-sm hover:shadow-md transition-all flex items-center gap-4 cursor-pointer"
       >
         {coverField && (
-          <div className="w-14 h-18 rounded-xl overflow-hidden bg-stone-100 border border-stone-200/60 shrink-0 flex items-center justify-center">
+          <div className="w-14 h-18 rounded-xl overflow-hidden bg-stone-50 border border-stone-200/60 p-1 shrink-0 flex items-center justify-center">
             {coverUrl ? (
               <img
                 src={coverUrl}
                 alt={titleText}
                 referrerPolicy="no-referrer"
                 loading="lazy"
-                className="w-full h-full object-cover"
+                className="max-w-full max-h-full w-auto h-auto object-contain rounded-md"
               />
             ) : (
               <div className={`${accent.iconText} opacity-50`}>
@@ -134,17 +134,17 @@ export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
           onOpen();
         }
       }}
-      className="group bg-white border border-stone-200/90 hover:border-stone-300 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col cursor-pointer"
+      className="group min-w-0 bg-white border border-stone-200/90 hover:border-stone-300 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col cursor-pointer"
     >
       {coverField && (
-        <div className="aspect-[4/3] bg-stone-100 relative overflow-hidden flex items-center justify-center border-b border-stone-100">
+        <div className="aspect-[4/5] bg-stone-50/90 p-2.5 sm:p-3 relative overflow-hidden flex items-center justify-center border-b border-stone-100">
           {coverUrl ? (
             <img
               src={coverUrl}
               alt={titleText}
               referrerPolicy="no-referrer"
               loading="lazy"
-              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+              className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg shadow-sm group-hover:scale-[1.03] transition-transform duration-300"
             />
           ) : (
             <div
@@ -156,23 +156,23 @@ export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
         </div>
       )}
 
-      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-        <div className="space-y-2">
-          <h3 className="font-semibold text-stone-900 text-base leading-snug line-clamp-2 group-hover:text-stone-700">
+      <div className="p-2.5 sm:p-3.5 flex-1 flex flex-col justify-between gap-2 sm:gap-2.5 min-w-0">
+        <div className="space-y-1.5 sm:space-y-2 min-w-0">
+          <h3 className="font-semibold text-stone-900 text-sm sm:text-base leading-snug line-clamp-2 group-hover:text-stone-700">
             {titleText}
           </h3>
 
           {cardFields.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1 sm:gap-1.5">
               {cardFields.slice(0, 5).map((field) => {
                 const formatted = formatFieldValue(field, item.data[field.fieldKey]);
                 if (field.fieldType === 'url') {
                   return (
                     <span
                       key={field.fieldKey}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 text-stone-600 text-[11px] font-medium"
+                      className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-stone-100 text-stone-600 text-[10px] sm:text-[11px] font-medium"
                     >
-                      <ExternalLink className="w-2.5 h-2.5" />
+                      <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                       {field.label}
                     </span>
                   );
@@ -180,7 +180,7 @@ export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
                 return (
                   <span
                     key={field.fieldKey}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] max-w-full truncate ${
+                    className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] max-w-full truncate ${
                       field.fieldType === 'currency'
                         ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200/70'
                         : 'bg-stone-100/90 text-stone-700 font-medium'
