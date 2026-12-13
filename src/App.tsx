@@ -29,7 +29,7 @@ import { Navbar } from './components/Navbar';
 import { CollectionsHome } from './components/CollectionsHome';
 import { CollectionWorkspace } from './components/CollectionWorkspace';
 import { CollectionBuilderModal } from './components/CollectionBuilderModal';
-import { SettingsModal, type SettingsTab } from './components/SettingsModal';
+import { SettingsPage, type SettingsTab } from './components/SettingsPage';
 
 interface ToastState {
   id: number;
@@ -363,13 +363,17 @@ export default function App() {
     : null;
   const localGuestCounts = offerLocalImport ? getLocalGuestCounts() : { collections: 0, items: 0 };
 
+  const isOnSettings = settingsTab !== null && principal.type === 'user';
+
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-stone-900">
       <Navbar
         principal={principal}
-        activeCollectionName={activeCollectionSummary?.name ?? null}
+        activeCollectionName={isOnSettings ? null : activeCollectionSummary?.name ?? null}
+        activeSettingsTab={isOnSettings ? settingsTab : null}
         pendingUsersCount={pendingUsersCount}
         onGoHome={() => {
+          setSettingsTab(null);
           setActiveCollectionId(null);
           refreshProfileAndCollections();
         }}
@@ -378,73 +382,108 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      {/* Optional Import Banner for untagged local guest collections */}
-      {offerLocalImport && principal.type === 'user' && localGuestCounts.collections > 0 && (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5">
-          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <HardDrive className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-              <div className="text-xs text-emerald-950 space-y-0.5">
-                <p className="font-semibold text-sm">
-                  Found {localGuestCounts.collections} local Guest Mode{' '}
-                  {localGuestCounts.collections === 1 ? 'collection' : 'collections'} in this browser
-                </p>
-                <p className="text-emerald-800/90">
-                  Import {localGuestCounts.items} local {localGuestCounts.items === 1 ? 'item' : 'items'} into your account, or dismiss to leave them in browser storage.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={migratingLocal}
-                onClick={async () => {
-                  await runLocalGuestMigration(principal);
-                  await refreshProfileAndCollections();
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
-              >
-                {migratingLocal ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Upload className="w-3.5 h-3.5" />
-                )}
-                {migratingLocal ? 'Importing...' : 'Import to Account'}
-              </button>
-              <button
-                type="button"
-                disabled={migratingLocal}
-                onClick={() => setOfferLocalImport(false)}
-                className="px-3 py-2 rounded-xl bg-white border border-emerald-200 hover:bg-emerald-100/60 text-emerald-900 text-xs font-semibold cursor-pointer"
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeCollectionId ? (
-        <CollectionWorkspace
-          collectionId={activeCollectionId}
+      {isOnSettings && settingsTab ? (
+        <SettingsPage
+          principal={principal}
+          activeTab={settingsTab}
+          collections={collections}
+          families={families}
+          pendingUsersCount={pendingUsersCount}
+          onSelectTab={setSettingsTab}
           onBack={() => {
-            setActiveCollectionId(null);
+            setSettingsTab(null);
             refreshProfileAndCollections();
           }}
-          onOpenCustomize={(detail) => setBuilderTarget(detail)}
+          onPrincipalUpdated={(nextPrincipal) => {
+            setPrincipal(nextPrincipal);
+            setWorkspaceRefreshTick((t) => t + 1);
+          }}
+          onFamiliesChanged={() => {
+            refreshProfileAndCollections();
+            setWorkspaceRefreshTick((t) => t + 1);
+          }}
+          onPendingCountChanged={setPendingUsersCount}
+          onAccountDeleted={() => {
+            handleForcedLogout();
+            notify('Your account and all owned data have been permanently deleted.');
+          }}
+          onLogout={() => {
+            setSettingsTab(null);
+            handleLogout();
+          }}
           onNotify={notify}
-          refreshTrigger={workspaceRefreshTick}
         />
       ) : (
-        <CollectionsHome
-          principal={principal}
-          collections={collections}
-          loading={loadingCollections}
-          onSelectCollection={(id) => setActiveCollectionId(id)}
-          onCreateCollection={() => setBuilderTarget(null)}
-          onOpenFamilies={() => setSettingsTab('families')}
-          onPromptSignUp={() => handleExitLocalGuest('register')}
-        />
+        <>
+          {/* Optional Import Banner for untagged local guest collections */}
+          {offerLocalImport && principal.type === 'user' && localGuestCounts.collections > 0 && (
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <HardDrive className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                  <div className="text-xs text-emerald-950 space-y-0.5">
+                    <p className="font-semibold text-sm">
+                      Found {localGuestCounts.collections} local Guest Mode{' '}
+                      {localGuestCounts.collections === 1 ? 'collection' : 'collections'} in this browser
+                    </p>
+                    <p className="text-emerald-800/90">
+                      Import {localGuestCounts.items} local {localGuestCounts.items === 1 ? 'item' : 'items'} into your account, or dismiss to leave them in browser storage.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={migratingLocal}
+                    onClick={async () => {
+                      await runLocalGuestMigration(principal);
+                      await refreshProfileAndCollections();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {migratingLocal ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    {migratingLocal ? 'Importing...' : 'Import to Account'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={migratingLocal}
+                    onClick={() => setOfferLocalImport(false)}
+                    className="px-3 py-2 rounded-xl bg-white border border-emerald-200 hover:bg-emerald-100/60 text-emerald-900 text-xs font-semibold cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeCollectionId ? (
+            <CollectionWorkspace
+              collectionId={activeCollectionId}
+              onBack={() => {
+                setActiveCollectionId(null);
+                refreshProfileAndCollections();
+              }}
+              onOpenCustomize={(detail) => setBuilderTarget(detail)}
+              onNotify={notify}
+              refreshTrigger={workspaceRefreshTick}
+            />
+          ) : (
+            <CollectionsHome
+              principal={principal}
+              collections={collections}
+              loading={loadingCollections}
+              onSelectCollection={(id) => setActiveCollectionId(id)}
+              onCreateCollection={() => setBuilderTarget(null)}
+              onOpenFamilies={() => setSettingsTab('families')}
+              onPromptSignUp={() => handleExitLocalGuest('register')}
+            />
+          )}
+        </>
       )}
 
       {/* Create / Edit Collection Structure Modal (Users & Local Guests) */}
@@ -475,36 +514,6 @@ export default function App() {
             }}
           />
         )}
-
-      {/* Unified Settings Modal (Account, Families, Guests, Admin, Sign Out) */}
-      {settingsTab !== null && principal.type === 'user' && (
-        <SettingsModal
-          principal={principal}
-          initialTab={settingsTab}
-          collections={collections}
-          families={families}
-          pendingUsersCount={pendingUsersCount}
-          onClose={() => setSettingsTab(null)}
-          onPrincipalUpdated={(nextPrincipal) => {
-            setPrincipal(nextPrincipal);
-            setWorkspaceRefreshTick((t) => t + 1);
-          }}
-          onFamiliesChanged={() => {
-            refreshProfileAndCollections();
-            setWorkspaceRefreshTick((t) => t + 1);
-          }}
-          onPendingCountChanged={setPendingUsersCount}
-          onAccountDeleted={() => {
-            handleForcedLogout();
-            notify('Your account and all owned data have been permanently deleted.');
-          }}
-          onLogout={() => {
-            setSettingsTab(null);
-            handleLogout();
-          }}
-          onNotify={notify}
-        />
-      )}
 
       {/* Toast Notification */}
       {toastElement}
