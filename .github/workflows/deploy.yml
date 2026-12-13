@@ -242,12 +242,16 @@ jobs:
         run: |
           set -euo pipefail
           REPO_LOWER="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          OWNER_LOWER="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
           IMAGE="ghcr.io/${REPO_LOWER}"
           DEPLOYED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
 
-          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "${OWNER_LOWER}" --password-stdin
 
-          docker build \
+          docker buildx build \
+            --provenance=false \
+            --sbom=false \
+            --load \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.url=${PRODUCTION_URL}" \
             --label "org.opencontainers.image.version=${VERSION}" \
@@ -262,9 +266,21 @@ jobs:
             -t "${IMAGE}:latest" \
             .
 
-          docker push "${IMAGE}:${VERSION}"
-          docker push "${IMAGE}:production"
-          docker push "${IMAGE}:latest"
+          for tag in "${VERSION}" "production" "latest"; do
+            pushed=false
+            for attempt in 1 2 3; do
+              if docker push "${IMAGE}:${tag}"; then
+                pushed=true
+                break
+              fi
+              echo "GHCR push for ${IMAGE}:${tag} failed (attempt ${attempt}/3), retrying in 10s..."
+              sleep 10
+            done
+            if [ "$pushed" != "true" ]; then
+              echo "Error: Failed to push ${IMAGE}:${tag} to GHCR after 3 attempts." >&2
+              exit 1
+            fi
+          done
 
           echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
           echo "deployed_at=${DEPLOYED_AT}" >> "$GITHUB_OUTPUT"
