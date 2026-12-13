@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Book, ReadingStatus } from '../types';
 import { BookCover } from './BookCover';
 import { SuggestiveInput } from './SuggestiveInput';
+import { compressImageFileToDataUrl } from '../lib/imageUpload';
 import {
   X,
   Trash2,
@@ -23,6 +24,7 @@ interface BookDetailModalProps {
   onDelete: (id: string) => void;
   availableLanguages: string[];
   availableGenres: string[];
+  authToken?: string;
   isGuest?: boolean;
 }
 
@@ -35,6 +37,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
   onDelete,
   availableLanguages,
   availableGenres,
+  authToken,
   isGuest = false,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
@@ -99,7 +102,10 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
     setIsSearchingCover(true);
     setSearchMsg('Searching libraries & book databases...');
     try {
-      const token = localStorage.getItem('home_library_token');
+      const token =
+        authToken ||
+        sessionStorage.getItem('home_library_auth_token') ||
+        localStorage.getItem('home_library_auth_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
@@ -131,17 +137,16 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        setCoverUrl(reader.result);
-        setSearchMsg('Cover image uploaded!');
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageFileToDataUrl(file);
+      setCoverUrl(compressed);
+      setSearchMsg('Cover image optimized & uploaded!');
+    } catch (err: any) {
+      setSearchMsg(err?.message || 'Could not process selected image.');
+    }
   };
 
   const handleCancelEdit = () => {

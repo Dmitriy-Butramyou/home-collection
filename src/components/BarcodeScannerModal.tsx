@@ -14,12 +14,14 @@ interface BarcodeScannerModalProps {
     language?: string;
     genre?: string;
   }) => Promise<void>;
+  authToken?: string;
 }
 
 export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   isOpen,
   onClose,
   onBookScannedAndAdded,
+  authToken,
 }) => {
   const [isScanning, setIsScanning] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -121,7 +123,10 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     setIsLoadingDetails(true);
     setFeedback(`Looking up ISBN: ${isbn}...`);
     try {
-      const token = localStorage.getItem('home_library_auth_token');
+      const token =
+        authToken ||
+        sessionStorage.getItem('home_library_auth_token') ||
+        localStorage.getItem('home_library_auth_token');
       const headers: Record<string, string> = {};
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;

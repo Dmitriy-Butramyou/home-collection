@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Book, ReadingStatus, AuthUser, Vinyl, Game } from './types';
 import { Navbar } from './components/Navbar';
 import { MasterLibrary } from './components/MasterLibrary';
@@ -98,13 +98,34 @@ export default function App() {
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [isBarcodeOpen, setIsBarcodeOpen] = useState(false);
 
-  // Toast feedback
-  const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'info' } | null>(null);
+  // ETag refs for zero-overhead conditional polling (304 Not Modified)
+  const booksEtagRef = useRef<string | null>(null);
+  const vinylsEtagRef = useRef<string | null>(null);
+  const gamesEtagRef = useRef<string | null>(null);
+  const lastVisibilitySyncRef = useRef<number>(0);
 
-  const showToast = (text: string, type: 'success' | 'info' = 'success') => {
+  // Toast feedback with proper timer cleanup
+  const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((text: string, type: 'success' | 'info' | 'error' = 'success') => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
     setToastMessage({ text, type });
-    setTimeout(() => setToastMessage(null), 3000);
-  };
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Authenticated fetch wrapper
   const authFetch = useCallback(
@@ -170,12 +191,19 @@ export default function App() {
     checkAuthStatus();
   }, [checkAuthStatus]);
 
-  // Fetch all books from shared server database (requires auth)
+  // Fetch all books from shared server database (ETag-aware, skips re-render on 304)
   const fetchBooks = useCallback(async () => {
     if (!authToken) return;
     try {
-      const res = await authFetch('/api/books');
+      const headers: Record<string, string> = {};
+      if (booksEtagRef.current) {
+        headers['If-None-Match'] = booksEtagRef.current;
+      }
+      const res = await authFetch('/api/books', { headers });
+      if (res.status === 304) return;
       if (res.ok) {
+        const etag = res.headers.get('ETag');
+        if (etag) booksEtagRef.current = etag;
         const data = await res.json();
         if (Array.isArray(data)) {
           setBooks(data);
@@ -188,12 +216,19 @@ export default function App() {
     }
   }, [authFetch, authToken]);
 
-  // Fetch all vinyls directly from shared server database (requires auth)
+  // Fetch all vinyls from shared server database (ETag-aware)
   const fetchVinyls = useCallback(async () => {
     if (!authToken) return;
     try {
-      const res = await authFetch('/api/vinyls');
+      const headers: Record<string, string> = {};
+      if (vinylsEtagRef.current) {
+        headers['If-None-Match'] = vinylsEtagRef.current;
+      }
+      const res = await authFetch('/api/vinyls', { headers });
+      if (res.status === 304) return;
       if (res.ok) {
+        const etag = res.headers.get('ETag');
+        if (etag) vinylsEtagRef.current = etag;
         const data = await res.json();
         if (Array.isArray(data)) {
           setVinyls(data);
@@ -206,12 +241,19 @@ export default function App() {
     }
   }, [authFetch, authToken]);
 
-  // Fetch all board games from shared server database (requires auth)
+  // Fetch all board games from shared server database (ETag-aware)
   const fetchGames = useCallback(async () => {
     if (!authToken) return;
     try {
-      const res = await authFetch('/api/games');
+      const headers: Record<string, string> = {};
+      if (gamesEtagRef.current) {
+        headers['If-None-Match'] = gamesEtagRef.current;
+      }
+      const res = await authFetch('/api/games', { headers });
+      if (res.status === 304) return;
       if (res.ok) {
+        const etag = res.headers.get('ETag');
+        if (etag) gamesEtagRef.current = etag;
         const data = await res.json();
         if (Array.isArray(data)) {
           setGames(data);
@@ -224,20 +266,49 @@ export default function App() {
     }
   }, [authFetch, authToken]);
 
+  // Initial load on login
   useEffect(() => {
     if (authToken && currentUser) {
+      booksEtagRef.current = null;
+      vinylsEtagRef.current = null;
+      gamesEtagRef.current = null;
       fetchBooks();
       fetchVinyls();
       fetchGames();
-      // Auto-refresh every 8 seconds for real-time sync across devices
-      const interval = setInterval(() => {
-        fetchBooks();
-        fetchVinyls();
-        fetchGames();
-      }, 8000);
-      return () => clearInterval(interval);
     }
   }, [authToken, currentUser, fetchBooks, fetchVinyls, fetchGames]);
+
+  // Visibility-aware background sync (60s interval, active tab only, pauses when tab is hidden)
+  useEffect(() => {
+    if (!authToken || !currentUser) return;
+
+    const refreshActiveCollection = () => {
+      if (document.hidden) return;
+      if (currentTab === 'vinyls') {
+        fetchVinyls();
+      } else if (currentTab === 'games') {
+        fetchGames();
+      } else {
+        fetchBooks();
+      }
+    };
+
+    const interval = setInterval(refreshActiveCollection, 60_000);
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) return;
+      const now = Date.now();
+      if (now - lastVisibilitySyncRef.current < 15_000) return;
+      lastVisibilitySyncRef.current = now;
+      refreshActiveCollection();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [authToken, currentUser, currentTab, fetchBooks, fetchVinyls, fetchGames]);
 
   // Login handler
   const handleLoginSuccess = (token: string, user: AuthUser, rememberMe?: boolean) => {
@@ -277,6 +348,9 @@ export default function App() {
         sessionStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(TOKEN_KEY);
       } catch {}
+      booksEtagRef.current = null;
+      vinylsEtagRef.current = null;
+      gamesEtagRef.current = null;
       setAuthToken(null);
       setCurrentUser(null);
       setIsAccessControlOpen(false);
@@ -302,37 +376,34 @@ export default function App() {
     return Array.from(set);
   }, [books]);
 
-  // Quick Status Toggle (Not Read -> Reading Now -> Finished)
+  // Quick Status Toggle (Not Read -> Reading Now -> Finished) with rollback on error
   const handleUpdateStatus = async (
     bookId: string,
     user: 'dima' | 'masha',
     newStatus: ReadingStatus
   ) => {
     const today = new Date().toISOString().split('T')[0];
+    const previousBook = books.find((b) => b.id === bookId);
+    if (!previousBook) return;
+
+    const optimisticBook: Book =
+      user === 'dima'
+        ? {
+            ...previousBook,
+            dimaStatus: newStatus,
+            dimaDateFinished: newStatus === 'Finished' ? (previousBook.dimaDateFinished || today) : undefined,
+          }
+        : {
+            ...previousBook,
+            mashaStatus: newStatus,
+            mashaDateFinished: newStatus === 'Finished' ? (previousBook.mashaDateFinished || today) : undefined,
+          };
 
     // Optimistic UI update
-    setBooks((prev) =>
-      prev.map((b) => {
-        if (b.id !== bookId) return b;
-        if (user === 'dima') {
-          return {
-            ...b,
-            dimaStatus: newStatus,
-            dimaDateFinished: newStatus === 'Finished' ? (b.dimaDateFinished || today) : undefined,
-          };
-        } else {
-          return {
-            ...b,
-            mashaStatus: newStatus,
-            mashaDateFinished: newStatus === 'Finished' ? (b.mashaDateFinished || today) : undefined,
-          };
-        }
-      })
-    );
+    setBooks((prev) => prev.map((b) => (b.id === bookId ? optimisticBook : b)));
+    setSelectedBook((prev) => (prev && prev.id === bookId ? optimisticBook : prev));
 
-    const targetBook = books.find((b) => b.id === bookId);
     const userName = user === 'dima' ? 'Dima' : 'Masha';
-    showToast(`${userName}: marked "${targetBook?.title.slice(0, 20)}..." as ${newStatus}`);
 
     try {
       const updates =
@@ -340,46 +411,90 @@ export default function App() {
           ? { dimaStatus: newStatus }
           : { mashaStatus: newStatus };
 
-      await authFetch(`/api/books/${bookId}`, {
+      const res = await authFetch(`/api/books/${bookId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates),
       });
-    } catch (err) {
+
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || 'Failed to update reading status');
+      }
+
+      const saved: Book = await res.json();
+      booksEtagRef.current = null;
+      setBooks((prev) => prev.map((b) => (b.id === bookId ? saved : b)));
+      setSelectedBook((prev) => (prev && prev.id === bookId ? saved : prev));
+      showToast(`${userName}: marked "${saved.title.slice(0, 24)}" as ${newStatus}`);
+    } catch (err: any) {
       console.error('Failed to sync status update to server:', err);
+      // Rollback optimistic change
+      setBooks((prev) => prev.map((b) => (b.id === bookId ? previousBook : b)));
+      setSelectedBook((prev) => (prev && prev.id === bookId ? previousBook : prev));
+      showToast(err?.message || 'Failed to save status change.', 'error');
     }
   };
 
-  // Full Save from BookDetailModal
+  // Full Save from BookDetailModal (syncs selectedBook & rolls back on error)
   const handleSaveBook = async (updated: Book) => {
+    const previousBook = books.find((b) => b.id === updated.id);
     setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-    showToast(`Updated "${updated.title}"`);
+    setSelectedBook(updated);
 
     try {
-      await authFetch(`/api/books/${updated.id}`, {
+      const res = await authFetch(`/api/books/${updated.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updated),
       });
-    } catch (err) {
+
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || 'Failed to save book');
+      }
+
+      const saved: Book = await res.json();
+      booksEtagRef.current = null;
+      setBooks((prev) => prev.map((b) => (b.id === saved.id ? saved : b)));
+      setSelectedBook((prev) => (prev && prev.id === saved.id ? saved : prev));
+      showToast(`Updated "${saved.title}"`);
+    } catch (err: any) {
       console.error('Failed to save book to server:', err);
+      if (previousBook) {
+        setBooks((prev) => prev.map((b) => (b.id === updated.id ? previousBook : b)));
+        setSelectedBook((prev) => (prev && prev.id === updated.id ? previousBook : prev));
+      }
+      showToast(err?.message || 'Failed to save changes to server.', 'error');
     }
   };
 
-  // Delete Book
+  // Delete Book with rollback on error
   const handleDeleteBook = async (id: string) => {
     const bookToDelete = books.find((b) => b.id === id);
+    const previousBooks = books;
     setBooks((prev) => prev.filter((b) => b.id !== id));
-    showToast(`Deleted "${bookToDelete?.title || 'Book'}"`, 'info');
+    setSelectedBook((prev) => (prev && prev.id === id ? null : prev));
 
     try {
-      await authFetch(`/api/books/${id}`, { method: 'DELETE' });
-    } catch (err) {
+      const res = await authFetch(`/api/books/${id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || 'Failed to delete book');
+      }
+      booksEtagRef.current = null;
+      showToast(`Deleted "${bookToDelete?.title || 'Book'}"`, 'info');
+    } catch (err: any) {
       console.error('Failed to delete book from server:', err);
+      setBooks(previousBooks);
+      if (bookToDelete) {
+        setSelectedBook(bookToDelete);
+      }
+      showToast(err?.message || 'Failed to delete book.', 'error');
     }
   };
 
-  // Quick Add (Title + Author mandatory, coverUrl optional)
+  // Quick Add (Title + Author mandatory, coverUrl optional) — no phantom local fallback
   const handleQuickAdd = async (
     title: string,
     author: string,
@@ -387,44 +502,29 @@ export default function App() {
     language?: string,
     coverUrl?: string
   ) => {
-    try {
-      const res = await authFetch('/api/books/quick-add', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title,
-          author,
-          genre,
-          language: language || 'Russian',
-          coverUrl: coverUrl || undefined,
-        }),
-      });
-
-      if (res.ok) {
-        const createdBook = await res.json();
-        setBooks((prev) => [createdBook, ...prev]);
-        showToast(`Added "${createdBook.title}" to library!`);
-      } else {
-        throw new Error('Server returned error');
-      }
-    } catch (err) {
-      console.error('Quick add failed:', err);
-      // Fallback local create
-      const fallbackBook: Book = {
-        id: 'book_' + Date.now(),
+    const res = await authFetch('/api/books/quick-add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
         title,
         author,
+        genre,
         language: language || 'Russian',
-        genre: genre || '',
         coverUrl: coverUrl || undefined,
-        dimaStatus: 'Not Read',
-        mashaStatus: 'Not Read',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      setBooks((prev) => [fallbackBook, ...prev]);
-      showToast(`Added "${fallbackBook.title}"!`);
+      }),
+    });
+
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      const msg = errBody.error || 'Failed to add book to library.';
+      showToast(msg, 'error');
+      throw new Error(msg);
     }
+
+    const createdBook = await res.json();
+    booksEtagRef.current = null;
+    setBooks((prev) => [createdBook, ...prev]);
+    showToast(`Added "${createdBook.title}" to library!`);
   };
 
   // Add Book from Barcode Scan
@@ -436,26 +536,28 @@ export default function App() {
     language?: string;
     genre?: string;
   }) => {
-    try {
-      const res = await authFetch('/api/books', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...bookData,
-          language: bookData.language || 'Russian',
-          dimaStatus: 'Not Read',
-          mashaStatus: 'Not Read',
-        }),
-      });
+    const res = await authFetch('/api/books', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...bookData,
+        language: bookData.language || 'Russian',
+        dimaStatus: 'Not Read',
+        mashaStatus: 'Not Read',
+      }),
+    });
 
-      if (res.ok) {
-        const created = await res.json();
-        setBooks((prev) => [created, ...prev]);
-        showToast(`Scanned and added "${created.title}"!`);
-      }
-    } catch (err) {
-      console.error('Barcode add error:', err);
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      const msg = errBody.error || 'Failed to save scanned book.';
+      showToast(msg, 'error');
+      throw new Error(msg);
     }
+
+    const created = await res.json();
+    booksEtagRef.current = null;
+    setBooks((prev) => [created, ...prev]);
+    showToast(`Scanned and added "${created.title}"!`);
   };
 
   // Vinyl Collection CRUD Handlers
@@ -475,14 +577,16 @@ export default function App() {
 
       if (res.ok) {
         const created = await res.json();
+        vinylsEtagRef.current = null;
         setVinyls((prev) => [created, ...prev]);
         showToast(`Added "${created.title}" by ${created.artist}!`);
       } else {
         const err = await res.json().catch(() => ({}));
-        showToast(err.error || 'Failed to add vinyl record.', 'info');
+        showToast(err.error || 'Failed to add vinyl record.', 'error');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Add vinyl error:', err);
+      showToast(err?.message || 'Failed to add vinyl record.', 'error');
     }
   };
 
@@ -496,12 +600,17 @@ export default function App() {
 
       if (res.ok) {
         const updated = await res.json();
+        vinylsEtagRef.current = null;
         setVinyls((prev) => prev.map((v) => (v.id === id ? updated : v)));
         setSelectedVinyl(updated);
         showToast(`Updated "${updated.title}"!`);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Failed to update vinyl record.', 'error');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Update vinyl error:', err);
+      showToast(err?.message || 'Failed to update vinyl record.', 'error');
     }
   };
 
@@ -512,12 +621,17 @@ export default function App() {
       });
 
       if (res.ok) {
+        vinylsEtagRef.current = null;
         setVinyls((prev) => prev.filter((v) => v.id !== id));
         setSelectedVinyl(null);
         showToast('Record deleted from collection.');
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Failed to delete vinyl record.', 'error');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Delete vinyl error:', err);
+      showToast(err?.message || 'Failed to delete vinyl record.', 'error');
     }
   };
 
@@ -539,14 +653,16 @@ export default function App() {
 
       if (res.ok) {
         const created: Game = await res.json();
+        gamesEtagRef.current = null;
         setGames((prev) => [created, ...prev]);
         showToast(`Added "${created.title}" to games collection!`);
       } else {
-        throw new Error('Failed to create game');
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to create game');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Add game error:', err);
-      showToast('Could not add game. Please try again.', 'info');
+      showToast(err?.message || 'Could not add game. Please try again.', 'error');
     }
   };
 
@@ -560,14 +676,19 @@ export default function App() {
 
       if (res.ok) {
         const updated: Game = await res.json();
+        gamesEtagRef.current = null;
         setGames((prev) => prev.map((g) => (g.id === id ? updated : g)));
         if (selectedGame && selectedGame.id === id) {
           setSelectedGame(updated);
         }
         showToast(`Updated "${updated.title}"!`);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Failed to update game.', 'error');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Update game error:', err);
+      showToast(err?.message || 'Failed to update game.', 'error');
     }
   };
 
@@ -578,12 +699,17 @@ export default function App() {
       });
 
       if (res.ok) {
+        gamesEtagRef.current = null;
         setGames((prev) => prev.filter((g) => g.id !== id));
         setSelectedGame(null);
         showToast('Board game deleted from collection.');
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Failed to delete game.', 'error');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Delete game error:', err);
+      showToast(err?.message || 'Failed to delete game.', 'error');
     }
   };
 
@@ -723,8 +849,18 @@ export default function App() {
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-20 sm:bottom-6 right-4 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-900 text-white shadow-xl border border-stone-700 text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 duration-150">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+        <div
+          className={`fixed bottom-20 sm:bottom-6 right-4 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl text-white shadow-xl border text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 duration-150 ${
+            toastMessage.type === 'error'
+              ? 'bg-rose-950 border-rose-700 text-rose-100'
+              : 'bg-stone-900 border-stone-700'
+          }`}
+        >
+          {toastMessage.type === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
           <span>{toastMessage.text}</span>
         </div>
       )}
@@ -738,6 +874,7 @@ export default function App() {
           onDelete={handleDeleteBook}
           availableLanguages={availableLanguages}
           availableGenres={availableGenres}
+          authToken={authToken}
           isGuest={isGuest}
         />
       )}
@@ -754,6 +891,7 @@ export default function App() {
           }}
           availableLanguages={availableLanguages}
           availableGenres={availableGenres}
+          authToken={authToken}
         />
       )}
 
@@ -763,6 +901,7 @@ export default function App() {
           isOpen={isBarcodeOpen}
           onClose={() => setIsBarcodeOpen(false)}
           onBookScannedAndAdded={handleBookScannedAndAdded}
+          authToken={authToken}
         />
       )}
 

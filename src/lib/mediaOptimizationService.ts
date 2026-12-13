@@ -1,6 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
+import {
+  fetchSafeExternalImage,
+  isSafeCoverUrl,
+  isSafeMediaId,
+  resolveConfinedPath,
+} from './security';
 
 export type MediaCollectionName = 'books' | 'vinyls' | 'games';
 
@@ -60,41 +66,31 @@ let activeWorkers = 0;
 const MAX_CONCURRENT = 3;
 
 /**
- * Downloads image buffer with single retry on failure (Section 6)
+ * Downloads image buffer using SSRF-safe validation with single retry on transient failure.
  */
 async function fetchImageBufferWithRetry(url: string): Promise<Buffer> {
-  let targetUrl = url.trim();
-  if (targetUrl.startsWith('//')) {
-    targetUrl = 'https:' + targetUrl;
-  }
-
-  const fetchOnce = async (): Promise<Buffer> => {
-    const res = await fetch(targetUrl, {
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'image/webp,image/avif,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-      },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(10000),
-    });
-
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-    }
-
-    const arrayBuffer = await res.arrayBuffer();
-    return Buffer.from(arrayBuffer);
-  };
-
   try {
-    return await fetchOnce();
+    return await fetchSafeExternalImage(url, {
+      timeoutMs: 10_000,
+      maxBytes: 10 * 1024 * 1024,
+      maxRedirects: 3,
+    });
   } catch (firstErr: any) {
-    console.warn(`[MediaService] Initial fetch failed for ${targetUrl} (${firstErr.message}), retrying once...`);
-    // Backoff delay before retry
+    // Do not retry explicit SSRF/security rejections
+    if (
+      firstErr?.message?.includes('Refused to fetch') ||
+      firstErr?.message?.includes('not an allowed external') ||
+      firstErr?.message?.includes('Unsupported or unsafe')
+    ) {
+      throw firstErr;
+    }
+    console.warn(`[MediaService] Initial fetch failed for ${url} (${firstErr.message}), retrying once...`);
     await new Promise((r) => setTimeout(r, 800));
-    return await fetchOnce();
+    return await fetchSafeExternalImage(url, {
+      timeoutMs: 10_000,
+      maxBytes: 10 * 1024 * 1024,
+      maxRedirects: 3,
+    });
   }
 }
 
@@ -133,7 +129,14 @@ export async function executeLocalization(
   forceRetry = false
 ): Promise<LocalizationResult> {
   const itemId = item.id;
-  const localDiskFilePath = path.join(PUBLIC_MEDIA_DIR, collectionName, `${itemId}.webp`);
+  if (!isSafeMediaId(itemId)) {
+    return { success: false, error: 'Invalid item ID for media storage', skipped: true };
+  }
+  const collectionDir = path.join(PUBLIC_MEDIA_DIR, collectionName);
+  const localDiskFilePath = resolveConfinedPath(collectionDir, `${itemId}.webp`);
+  if (!localDiskFilePath) {
+    return { success: false, error: 'Refused unsafe media path', skipped: true };
+  }
   const webPath = `/media/${collectionName}/${itemId}.webp`;
 
   // 1. Check: Does local file already exist on local disk?
@@ -243,6 +246,44 @@ export async function executeLocalization(
   };
 }
 
+// Pending (queued + in-flight) promise cache to prevent duplicate queueing of the exact same item
+const queuedPromises = new Map<string, Promise<LocalizationResult>>();
+
+/**
+ * Convert an uploaded data:image/*;base64 URI directly to an optimized local WebP file
+ * so multi-MB base64 payloads are never stored inside Firestore (1 MB document limit).
+ */
+export async function saveInlineImageUpload(
+  collectionName: MediaCollectionName,
+  itemId: string,
+  dataUri: string
+): Promise<string | null> {
+  if (!dataUri.trim().startsWith('data:image/')) {
+    return null;
+  }
+  if (!isSafeMediaId(itemId)) {
+    throw new Error('Invalid item ID for media upload.');
+  }
+  const colDir = path.join(PUBLIC_MEDIA_DIR, collectionName);
+  const localDiskFilePath = resolveConfinedPath(colDir, `${itemId}.webp`);
+  if (!localDiskFilePath) {
+    throw new Error('Refused unsafe media path.');
+  }
+
+  const rawBuffer = await fetchSafeExternalImage(dataUri, { maxBytes: 10 * 1024 * 1024 });
+  const optimizedBuffer = await optimizeImageToWebP(rawBuffer);
+
+  await fs.promises.mkdir(colDir, { recursive: true });
+  const tmpPath = `${localDiskFilePath}.${process.pid}.${Date.now()}.tmp`;
+  await fs.promises.writeFile(tmpPath, optimizedBuffer);
+  await fs.promises.rename(tmpPath, localDiskFilePath);
+
+  console.log(
+    `[MediaService] Saved uploaded cover directly to WebP: ${localDiskFilePath} (${Math.round(optimizedBuffer.length / 1024)} KB)`
+  );
+  return `/media/${collectionName}/${itemId}.webp`;
+}
+
 /**
  * Worker pool processor for concurrency control
  */
@@ -273,6 +314,7 @@ function processNextInQueue(): void {
     })
     .finally(() => {
       inFlightTasks.delete(taskKey);
+      queuedPromises.delete(taskKey);
       activeWorkers--;
       // Process next queued task
       setImmediate(processNextInQueue);
@@ -296,12 +338,15 @@ export function queueLocalization(
 ): Promise<LocalizationResult> {
   const taskKey = `${collectionName}_${item.id}`;
 
-  // If already processing or in flight, return existing promise
-  if (inFlightTasks.has(taskKey) && !forceRetry) {
-    return inFlightTasks.get(taskKey)!;
+  // If already queued or in flight, return existing promise instead of pushing duplicates
+  if (!forceRetry) {
+    const existing = inFlightTasks.get(taskKey) || queuedPromises.get(taskKey);
+    if (existing) {
+      return existing;
+    }
   }
 
-  return new Promise<LocalizationResult>((resolve, reject) => {
+  const promise = new Promise<LocalizationResult>((resolve, reject) => {
     taskQueue.push({
       collectionName,
       item,
@@ -312,6 +357,11 @@ export function queueLocalization(
     });
     processNextInQueue();
   });
+
+  if (!forceRetry) {
+    queuedPromises.set(taskKey, promise);
+  }
+  return promise;
 }
 
 /**
@@ -331,11 +381,13 @@ export function initializeMediaStorage(): void {
  */
 export function getQueueStatus(): {
   activeWorkers: number;
+  maxConcurrent: number;
   queueLength: number;
   inFlightCount: number;
 } {
   return {
     activeWorkers,
+    maxConcurrent: MAX_CONCURRENT,
     queueLength: taskQueue.length,
     inFlightCount: inFlightTasks.size,
   };
@@ -357,8 +409,18 @@ export async function getOrGenerateLocalMedia(
   }) => Promise<void>
 ): Promise<{ success: boolean; filePath?: string; redirectUrl?: string; error?: string }> {
   const itemId = item.id;
-  const localDiskFilePath = path.join(PUBLIC_MEDIA_DIR, collectionName, `${itemId}.webp`);
+  if (!isSafeMediaId(itemId)) {
+    return { success: false, error: 'Invalid item ID for media lookup.' };
+  }
+  const collectionDir = path.join(PUBLIC_MEDIA_DIR, collectionName);
+  const localDiskFilePath = resolveConfinedPath(collectionDir, `${itemId}.webp`);
+  if (!localDiskFilePath) {
+    return { success: false, error: 'Unsafe media path rejected.' };
+  }
+
   const sourceUrl = (item.externalCoverUrl || item.coverUrl || '').trim();
+  const safeRedirectUrl =
+    sourceUrl && isSafeCoverUrl(sourceUrl, { allowDataImage: false }) ? sourceUrl : undefined;
 
   // Fast path: file already exists on disk
   if (fs.existsSync(localDiskFilePath)) {
@@ -390,10 +452,10 @@ export async function getOrGenerateLocalMedia(
     if (result.success && fs.existsSync(localDiskFilePath)) {
       return { success: true, filePath: localDiskFilePath };
     }
-    // Localization failed, provide external URL as redirect fallback
-    return { success: false, redirectUrl: sourceUrl, error: result.error };
+    // Localization failed, provide external URL as redirect fallback only if safe HTTP(S)
+    return { success: false, redirectUrl: safeRedirectUrl, error: result.error };
   } catch (err: any) {
-    return { success: false, redirectUrl: sourceUrl, error: err?.message || String(err) };
+    return { success: false, redirectUrl: safeRedirectUrl, error: err?.message || String(err) };
   } finally {
     inFlightTasks.delete(taskKey);
   }

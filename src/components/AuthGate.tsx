@@ -14,7 +14,7 @@ import {
 
 interface AuthGateProps {
   allowedProfiles?: AuthUser[];
-  onLoginSuccess: (token: string, user: AuthUser) => void;
+  onLoginSuccess: (token: string, user: AuthUser, rememberMe?: boolean) => void;
 }
 
 export const AuthGate: React.FC<AuthGateProps> = ({ onLoginSuccess }) => {
@@ -73,7 +73,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onLoginSuccess }) => {
         throw new Error(data.error || 'Incorrect Guest PIN');
       }
 
-      onLoginSuccess(data.token, data.user);
+      onLoginSuccess(data.token, data.user, false);
     } catch (err: any) {
       setGuestError(err.message || 'Incorrect PIN');
       setGuestPin('');
@@ -113,7 +113,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onLoginSuccess }) => {
         throw new Error(data.error || 'Invalid credentials');
       }
 
-      onLoginSuccess(data.token, data.user);
+      onLoginSuccess(data.token, data.user, ownerRememberMe);
     } catch (err: any) {
       setOwnerError(err.message || 'Authentication failed');
     } finally {

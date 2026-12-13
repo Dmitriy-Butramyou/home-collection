@@ -10,6 +10,8 @@ import {
   getDocs,
   writeBatch,
 } from './firebaseServer';
+import { escapeCsvCell, isSafeMediaId, resolveConfinedPath } from './security';
+import { createAsyncJsonWriter } from './asyncFileStore';
 
 export interface Vinyl {
   id: string;
@@ -27,6 +29,8 @@ export interface Vinyl {
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DATA_VINYLS_FILE = path.join(DATA_DIR, 'vinyls.json');
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const vinylsWriter = createAsyncJsonWriter(DATA_VINYLS_FILE);
 
 // 55 Initial Vinyl Records from Vinyl.csv
 export const SEED_VINYL_DATA: Array<{ artist: string; title: string; price: number | null }> = [
@@ -88,6 +92,13 @@ export const SEED_VINYL_DATA: Array<{ artist: string; title: string; price: numb
 ];
 
 let vinylsCache: Vinyl[] = [];
+let vinylsCacheVersion = 1;
+let lastVinylsSyncAt = 0;
+let inFlightVinylsSync: Promise<Vinyl[]> | null = null;
+
+export function getVinylsVersion(): number {
+  return vinylsCacheVersion;
+}
 
 // Clean object for Firestore (removes undefined properties)
 function cleanVinylForFirestore(vinyl: Vinyl): Record<string, any> {
@@ -120,14 +131,8 @@ export function loadVinylsFromDisk(): Vinyl[] {
 loadVinylsFromDisk();
 
 export function saveVinylsToDisk(): void {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(DATA_VINYLS_FILE, JSON.stringify(vinylsCache, null, 2));
-  } catch (err) {
-    console.error('Failed to persist vinyls.json:', err);
-  }
+  vinylsCacheVersion++;
+  vinylsWriter.schedule(vinylsCache);
 }
 
 // Multi-strategy high-resolution Album Cover finder
@@ -293,11 +298,16 @@ export async function syncVinylsWithFirestore(): Promise<Vinyl[]> {
           for (const dupId of chunk) {
             batch.delete(doc(db, 'vinyls', dupId));
             // Also clean up orphan local WebP cover if it exists
-            const dupMediaPath = path.join(process.cwd(), 'public', 'media', 'vinyls', `${dupId}.webp`);
-            if (fs.existsSync(dupMediaPath)) {
-              try {
-                fs.unlinkSync(dupMediaPath);
-              } catch {}
+            if (isSafeMediaId(dupId)) {
+              const dupMediaPath = resolveConfinedPath(
+                path.join(process.cwd(), 'public', 'media', 'vinyls'),
+                `${dupId}.webp`
+              );
+              if (dupMediaPath && fs.existsSync(dupMediaPath)) {
+                try {
+                  fs.unlinkSync(dupMediaPath);
+                } catch {}
+              }
             }
           }
           await batch.commit();
@@ -309,6 +319,7 @@ export async function syncVinylsWithFirestore(): Promise<Vinyl[]> {
         (a.artist || '').localeCompare(b.artist || '', 'ru', { sensitivity: 'base' })
       );
       vinylsCache = unique;
+      lastVinylsSyncAt = Date.now();
       saveVinylsToDisk();
       console.log(`[Firestore] Loaded ${vinylsCache.length} vinyl records directly from Cloud Firestore.`);
 
@@ -350,6 +361,7 @@ export async function syncVinylsWithFirestore(): Promise<Vinyl[]> {
       }
 
       vinylsCache = recordsToSeed;
+      lastVinylsSyncAt = Date.now();
       saveVinylsToDisk();
       console.log(`[Firestore] Successfully seeded ${recordsToSeed.length} vinyl records into Cloud Firestore!`);
 
@@ -391,10 +403,23 @@ async function fillMissingCoversInBackground() {
   }
 }
 
-// Get all vinyls (live from Firestore when available)
-export async function getAllVinyls(): Promise<Vinyl[]> {
+// Get all vinyls (cache-first with 5-minute Firestore TTL refresh)
+export async function getAllVinyls(forceRefresh = false): Promise<Vinyl[]> {
+  const isFresh = lastVinylsSyncAt > 0 && Date.now() - lastVinylsSyncAt < CACHE_TTL_MS;
+  if (!forceRefresh && isFresh) {
+    return vinylsCache;
+  }
+
   const db = getFirestoreDb();
-  if (db) {
+  if (!db) {
+    return vinylsCache;
+  }
+
+  if (inFlightVinylsSync) {
+    return inFlightVinylsSync;
+  }
+
+  inFlightVinylsSync = (async () => {
     try {
       const snap = await getDocs(collection(db, 'vinyls'));
       if (!snap.empty) {
@@ -407,18 +432,27 @@ export async function getAllVinyls(): Promise<Vinyl[]> {
           (a.artist || '').localeCompare(b.artist || '', 'ru', { sensitivity: 'base' })
         );
         vinylsCache = unique;
+        lastVinylsSyncAt = Date.now();
         saveVinylsToDisk();
         return vinylsCache;
       }
+      lastVinylsSyncAt = Date.now();
     } catch (err) {
-      console.warn('[Firestore] Error reading vinyls directly, using cache:', err);
+      console.warn('[Firestore] Error refreshing vinyls cache, serving in-memory cache:', err);
+    } finally {
+      inFlightVinylsSync = null;
     }
-  }
-  return vinylsCache;
+    return vinylsCache;
+  })();
+
+  return inFlightVinylsSync;
 }
 
-// Get single vinyl
+// Get single vinyl (cache-first, single-doc Firestore fallback only on miss)
 export async function getVinylById(id: string): Promise<Vinyl | null> {
+  const cached = vinylsCache.find((v) => v.id === id);
+  if (cached) return cached;
+
   const db = getFirestoreDb();
   if (db) {
     try {
@@ -428,11 +462,12 @@ export async function getVinylById(id: string): Promise<Vinyl | null> {
       }
     } catch {}
   }
-  return vinylsCache.find((v) => v.id === id) || null;
+  return null;
 }
 
 // Add Vinyl
 export async function addVinyl(data: {
+  id?: string;
   artist: string;
   title: string;
   price?: number | null;
@@ -445,7 +480,7 @@ export async function addVinyl(data: {
   const initialCover = data.coverUrl?.trim() || data.externalCoverUrl?.trim() || '';
 
   const newVinyl: Vinyl = {
-    id: 'vinyl_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+    id: data.id || 'vinyl_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
     artist: data.artist.trim(),
     title: data.title.trim(),
     price: data.price !== undefined && data.price !== null ? Number(data.price) : null,
@@ -536,15 +571,6 @@ export async function exportVinylsCsv(): Promise<{ csv: string; count: number; t
     return (a.title || '').localeCompare(b.title || '', 'ru', { sensitivity: 'base' });
   });
 
-  const escapeCsv = (val: any): string => {
-    if (val === null || val === undefined) return '';
-    const str = String(val);
-    if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-
   const headers = ['Artist', 'Album Title', 'Price', 'Date Added', 'Cover URL', 'ID', 'Created At'];
   const rows = vinyls.map((v) => [
     v.artist || '',
@@ -561,8 +587,8 @@ export async function exportVinylsCsv(): Promise<{ csv: string; count: number; t
   const csv =
     '\uFEFF' +
     [
-      headers.map(escapeCsv).join(','),
-      ...rows.map((row) => row.map(escapeCsv).join(',')),
+      headers.map(escapeCsvCell).join(','),
+      ...rows.map((row) => row.map(escapeCsvCell).join(',')),
       `"Total Collection Value",,"${totalSpent.toFixed(2)}",,,,`,
     ].join('\r\n');
 

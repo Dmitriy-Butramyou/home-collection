@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Game } from '../types';
 import { GameCover } from './GameCover';
+import { compressImageFileToDataUrl } from '../lib/imageUpload';
 import {
   X,
   Trash2,
@@ -109,21 +110,16 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      setSearchMsg('Image file too large (max 8MB)');
-      return;
+    try {
+      const compressed = await compressImageFileToDataUrl(file);
+      setCoverUrl(compressed);
+      setSearchMsg('Photo optimized & uploaded!');
+    } catch (err: any) {
+      setSearchMsg(err?.message || 'Could not process selected image.');
     }
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        setCoverUrl(reader.result);
-        setSearchMsg('Photo uploaded!');
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleCancelEdit = () => {

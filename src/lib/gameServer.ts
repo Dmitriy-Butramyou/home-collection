@@ -10,6 +10,8 @@ import {
   getDocs,
   writeBatch,
 } from './firebaseServer';
+import { escapeCsvCell } from './security';
+import { createAsyncJsonWriter } from './asyncFileStore';
 
 export interface Game {
   id: string;
@@ -28,6 +30,8 @@ export interface Game {
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DATA_GAMES_FILE = path.join(DATA_DIR, 'games.json');
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const gamesWriter = createAsyncJsonWriter(DATA_GAMES_FILE);
 
 // Initial seed games with accurate box art, player ranges, and session times
 export const SEED_GAMES_DATA: Array<{
@@ -105,6 +109,13 @@ export const SEED_GAMES_DATA: Array<{
 ];
 
 let gamesCache: Game[] = [];
+let gamesCacheVersion = 1;
+let lastGamesSyncAt = 0;
+let inFlightGamesSync: Promise<Game[]> | null = null;
+
+export function getGamesVersion(): number {
+  return gamesCacheVersion;
+}
 
 // Clean object for Firestore (removes undefined properties)
 function cleanGameForFirestore(game: Game): Record<string, any> {
@@ -153,15 +164,9 @@ export function loadGamesFromDisk(): Game[] {
 }
 
 export function saveGamesToDisk(games: Game[]): void {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(DATA_GAMES_FILE, JSON.stringify(games, null, 2), 'utf-8');
-    gamesCache = games;
-  } catch (err) {
-    console.error('[Games] Failed to save games to disk:', err);
-  }
+  gamesCache = games;
+  gamesCacheVersion++;
+  gamesWriter.schedule(games);
 }
 
 // Persist single game to cloud Firestore
@@ -213,6 +218,7 @@ export async function syncGamesWithFirestore(): Promise<void> {
       }
       await batch.commit();
       console.log(`[Firestore] Successfully seeded ${localGames.length} games to Firestore.`);
+      lastGamesSyncAt = Date.now();
     } else {
       console.log(`[Firestore] Loaded ${snapshot.size} games from cloud database.`);
       const cloudGames: Game[] = [];
@@ -236,7 +242,7 @@ export async function syncGamesWithFirestore(): Promise<void> {
 
       // Sort alphabetically by title
       cloudGames.sort((a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }));
-      gamesCache = cloudGames;
+      lastGamesSyncAt = Date.now();
       saveGamesToDisk(cloudGames);
     }
   } catch (err) {
@@ -245,10 +251,27 @@ export async function syncGamesWithFirestore(): Promise<void> {
   }
 }
 
-// Retrieve all board games
-export async function getAllGames(): Promise<Game[]> {
+// Retrieve all board games (cache-first with 5-minute Firestore TTL refresh)
+export async function getAllGames(forceRefresh = false): Promise<Game[]> {
+  if (gamesCache.length === 0) {
+    loadGamesFromDisk();
+  }
+
+  const isFresh = lastGamesSyncAt > 0 && Date.now() - lastGamesSyncAt < CACHE_TTL_MS;
+  if (!forceRefresh && isFresh) {
+    return gamesCache;
+  }
+
   const db = getFirestoreDb();
-  if (db) {
+  if (!db) {
+    return gamesCache;
+  }
+
+  if (inFlightGamesSync) {
+    return inFlightGamesSync;
+  }
+
+  inFlightGamesSync = (async () => {
     try {
       const snap = await getDocs(collection(db, 'games'));
       if (!snap.empty) {
@@ -270,28 +293,60 @@ export async function getAllGames(): Promise<Game[]> {
             updatedAt: d.updatedAt || new Date().toISOString(),
           });
         });
-        gamesCache = list;
-        return list;
+        list.sort((a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }));
+        lastGamesSyncAt = Date.now();
+        saveGamesToDisk(list);
+        return gamesCache;
       }
+      lastGamesSyncAt = Date.now();
     } catch (err) {
-      console.warn('[Games] Cloud query failed, falling back to cache:', err);
+      console.warn('[Games] Cloud refresh failed, serving in-memory cache:', err);
+    } finally {
+      inFlightGamesSync = null;
     }
-  }
+    return gamesCache;
+  })();
 
+  return inFlightGamesSync;
+}
+
+// Get single game by ID (cache-first, single-doc Firestore fallback on miss)
+export async function getGameById(id: string): Promise<Game | null> {
   if (gamesCache.length === 0) {
     loadGamesFromDisk();
   }
-  return gamesCache;
-}
+  const cached = gamesCache.find((g) => g.id === id);
+  if (cached) return cached;
 
-// Get single game by ID
-export async function getGameById(id: string): Promise<Game | null> {
-  const list = await getAllGames();
-  return list.find((g) => g.id === id) || null;
+  const db = getFirestoreDb();
+  if (db) {
+    try {
+      const docSnap = await getDoc(doc(db, 'games', id));
+      if (docSnap.exists()) {
+        const d = docSnap.data();
+        return {
+          id: docSnap.id,
+          title: d.title || 'Untitled Game',
+          minPlayers: Number(d.minPlayers) || 1,
+          maxPlayers: Number(d.maxPlayers) || 4,
+          playingTime: Number(d.playingTime) || 30,
+          coverUrl: d.coverUrl || '',
+          externalCoverUrl: d.externalCoverUrl !== undefined ? d.externalCoverUrl : (d.coverUrl || null),
+          localCoverPath: d.localCoverPath !== undefined ? d.localCoverPath : null,
+          localizationFailed: d.localizationFailed !== undefined ? d.localizationFailed : false,
+          description: d.description || '',
+          createdAt: d.createdAt || new Date().toISOString(),
+          updatedAt: d.updatedAt || new Date().toISOString(),
+        };
+      }
+    } catch {}
+  }
+  return null;
 }
 
 // Create new board game
 export async function addGame(data: {
+  id?: string;
   title: string;
   minPlayers?: number;
   maxPlayers?: number;
@@ -302,7 +357,7 @@ export async function addGame(data: {
   description?: string;
 }): Promise<Game> {
   const now = new Date().toISOString();
-  const id = `game_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const id = data.id || `game_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
   const minP = data.minPlayers !== undefined && !isNaN(Number(data.minPlayers)) ? Number(data.minPlayers) : 1;
   const maxP = data.maxPlayers !== undefined && !isNaN(Number(data.maxPlayers)) ? Math.max(minP, Number(data.maxPlayers)) : Math.max(minP, 4);
@@ -336,16 +391,14 @@ export async function addGame(data: {
   return newGame;
 }
 
-// Update existing board game
+// Update existing board game (cache-first, no full collection scan)
 export async function updateGame(
   id: string,
   updates: Partial<Omit<Game, 'id' | 'createdAt'>>
 ): Promise<Game | null> {
-  const list = await getAllGames();
-  const index = list.findIndex((g) => g.id === id);
-  if (index === -1) return null;
-
-  const existing = list[index];
+  const existing = await getGameById(id);
+  if (!existing) return null;
+  const index = gamesCache.findIndex((g) => g.id === id);
 
   const minP =
     updates.minPlayers !== undefined && !isNaN(Number(updates.minPlayers))
@@ -364,12 +417,11 @@ export async function updateGame(
   const isCoverChanged = updates.coverUrl !== undefined && updates.coverUrl.trim() !== (existing.coverUrl || '');
 
   const updated: Game = {
-    ...existing,
-    ...updates,
+    id: existing.id,
+    title: updates.title !== undefined ? updates.title.trim() : existing.title,
     minPlayers: minP,
     maxPlayers: maxP,
     playingTime: time,
-    title: updates.title !== undefined ? updates.title.trim() : existing.title,
     coverUrl: newCover,
     externalCoverUrl: isCoverChanged
       ? (newCover || null)
@@ -381,12 +433,16 @@ export async function updateGame(
       ? false
       : (updates.localizationFailed !== undefined ? updates.localizationFailed : existing.localizationFailed || false),
     description: updates.description !== undefined ? updates.description.trim() : existing.description,
+    createdAt: existing.createdAt,
     updatedAt: new Date().toISOString(),
   };
 
-  list[index] = updated;
-  gamesCache = list;
-  saveGamesToDisk(list);
+  if (index !== -1) {
+    gamesCache[index] = updated;
+  } else {
+    gamesCache.push(updated);
+  }
+  saveGamesToDisk(gamesCache);
 
   try {
     await persistGameToFirestore(updated);
@@ -397,15 +453,16 @@ export async function updateGame(
   return updated;
 }
 
-// Delete board game
+// Delete board game (cache-first, no full collection scan)
 export async function deleteGame(id: string): Promise<boolean> {
-  const list = await getAllGames();
-  const index = list.findIndex((g) => g.id === id);
+  if (gamesCache.length === 0) {
+    loadGamesFromDisk();
+  }
+  const index = gamesCache.findIndex((g) => g.id === id);
   if (index === -1) return false;
 
-  list.splice(index, 1);
-  gamesCache = list;
-  saveGamesToDisk(list);
+  gamesCache.splice(index, 1);
+  saveGamesToDisk(gamesCache);
 
   try {
     await deleteGameFromFirestore(id);
@@ -558,14 +615,6 @@ export async function exportGamesCsv(): Promise<{ csv: string; count: number }> 
     'Updated At',
   ];
 
-  const escapeCsv = (val: any) => {
-    const s = String(val ?? '');
-    if (s.includes('"') || s.includes(',') || s.includes('\n') || s.includes('\r')) {
-      return `"${s.replace(/"/g, '""')}"`;
-    }
-    return s;
-  };
-
   const rows = list.map((g) => [
     g.title,
     g.minPlayers,
@@ -581,8 +630,8 @@ export async function exportGamesCsv(): Promise<{ csv: string; count: number }> 
   const csvContent =
     '\uFEFF' +
     [
-      headers.map(escapeCsv).join(','),
-      ...rows.map((row) => row.map(escapeCsv).join(',')),
+      headers.map(escapeCsvCell).join(','),
+      ...rows.map((row) => row.map(escapeCsvCell).join(',')),
     ].join('\r\n');
 
   return {

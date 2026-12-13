@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Game } from '../types';
 import { GameCover } from './GameCover';
+import { compressImageFileToDataUrl } from '../lib/imageUpload';
 import {
   X,
   Plus,
@@ -99,21 +100,16 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      setSearchFeedback('Image file too large (max 8MB)');
-      return;
+    try {
+      const compressed = await compressImageFileToDataUrl(file);
+      setCoverUrl(compressed);
+      setSearchFeedback('Box art optimized & uploaded!');
+    } catch (err: any) {
+      setSearchFeedback(err?.message || 'Could not process selected image.');
     }
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        setCoverUrl(reader.result);
-        setSearchFeedback('Box art uploaded successfully!');
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

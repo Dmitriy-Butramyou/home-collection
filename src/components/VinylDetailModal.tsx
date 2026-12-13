@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Vinyl } from '../types';
 import { VinylCover } from './VinylCover';
+import { compressImageFileToDataUrl } from '../lib/imageUpload';
 import {
   X,
   Edit3,
@@ -51,24 +52,30 @@ export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
   const [coverUrl, setCoverUrl] = useState(vinyl.coverUrl || '');
   const [dateAdded, setDateAdded] = useState(vinyl.dateAdded || '');
 
-  // Handle image upload from device
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Re-sync edit form whenever selected vinyl changes or refreshes
+  useEffect(() => {
+    setArtist(vinyl.artist || '');
+    setTitle(vinyl.title || '');
+    setPrice(vinyl.price !== null && vinyl.price !== undefined ? String(vinyl.price) : '');
+    setCoverUrl(vinyl.coverUrl || '');
+    setDateAdded(vinyl.dateAdded || '');
+    setConfirmDelete(false);
+    setCoverSearchMsg(null);
+    setIsEditing(false);
+  }, [vinyl]);
+
+  // Handle image upload from device with client-side compression
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 8 * 1024 * 1024) {
-      alert('Photo must be under 8MB');
-      return;
+    try {
+      const compressed = await compressImageFileToDataUrl(file);
+      setCoverUrl(compressed);
+      setCoverSearchMsg('Custom photo optimized & loaded!');
+    } catch (err: any) {
+      setCoverSearchMsg(err?.message || 'Could not process selected photo.');
     }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCoverUrl(reader.result);
-        setCoverSearchMsg('Custom photo loaded!');
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   // Automated cover art search from API
@@ -152,9 +159,13 @@ export const VinylDetailModal: React.FC<VinylDetailModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
+      onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
     >
-      <div className="relative w-full max-w-2xl bg-white dark:bg-stone-900 rounded-3xl shadow-2xl border border-stone-200 dark:border-stone-800 overflow-hidden max-h-[92vh] flex flex-col">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-2xl bg-white dark:bg-stone-900 rounded-3xl shadow-2xl border border-stone-200 dark:border-stone-800 overflow-hidden max-h-[92vh] flex flex-col"
+      >
         {/* Top bar with Close button */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/50">
           <div className="flex items-center gap-2 text-xs font-semibold text-stone-500 uppercase tracking-wider">

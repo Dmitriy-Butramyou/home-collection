@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Vinyl } from '../types';
 import { VinylCover } from './VinylCover';
+import { compressImageFileToDataUrl } from '../lib/imageUpload';
 import {
   X,
   Plus,
@@ -78,24 +79,18 @@ export const AddVinylModal: React.FC<AddVinylModalProps> = ({
     }
   };
 
-  // Manual photo upload from device
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Manual photo upload from device with client-side compression
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 8 * 1024 * 1024) {
-      alert('Photo must be under 8MB');
-      return;
+    try {
+      const compressed = await compressImageFileToDataUrl(file);
+      setCoverUrl(compressed);
+      setCoverSearchMsg('Photo optimized & uploaded!');
+    } catch (err: any) {
+      setCoverSearchMsg(err?.message || 'Could not process selected photo.');
     }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCoverUrl(reader.result);
-        setCoverSearchMsg('Photo uploaded!');
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

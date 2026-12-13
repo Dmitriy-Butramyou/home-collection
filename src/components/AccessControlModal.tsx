@@ -60,6 +60,9 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
   const [guestPinInput, setGuestPinInput] = useState('');
   const [guestPinInfo, setGuestPinInfo] = useState<{ configured: boolean; defaultPinIsActive: boolean } | null>(null);
   const [isSavingGuestPin, setIsSavingGuestPin] = useState(false);
+  const [isRevokingSessions, setIsRevokingSessions] = useState(false);
+
+  const isAdmin = currentUser.role === 'admin';
 
   // States for Media Proxy & Image Optimization
   const [mediaStatus, setMediaStatus] = useState<any>(null);
@@ -86,6 +89,7 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
   };
 
   const fetchGuestPinInfo = async () => {
+    if (!isAdmin) return;
     try {
       const res = await fetch('/api/settings/guest-pin', {
         headers: { Authorization: `Bearer ${authToken}` },
@@ -96,6 +100,28 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
       }
     } catch {
       // ignore
+    }
+  };
+
+  const handleRevokeOtherSessions = async () => {
+    if (!confirm('Sign out all other devices and active sessions? Your current session will stay logged in.')) {
+      return;
+    }
+    setIsRevokingSessions(true);
+    try {
+      const res = await fetch('/api/auth/revoke-all-sessions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to revoke sessions');
+      }
+      setStatusFeedback({ text: data.message || 'Revoked all other active sessions.' });
+    } catch (err: any) {
+      setStatusFeedback({ text: err.message || 'Failed to revoke sessions', isError: true });
+    } finally {
+      setIsRevokingSessions(false);
     }
   };
 
@@ -211,21 +237,25 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
         setActiveTab(initialTab);
       }
       fetchAllowedUsers();
-      fetchGuestPinInfo();
-      if (currentUser.role === 'admin') {
+      if (isAdmin) {
+        fetchGuestPinInfo();
         fetchMediaStatus();
       }
     }
   }, [isOpen, initialTab, authToken]);
 
   useEffect(() => {
-    if (isOpen && activeTab === 'media' && currentUser.role === 'admin') {
+    if (isOpen && activeTab === 'media' && isAdmin) {
       fetchMediaStatus();
     }
   }, [isOpen, activeTab]);
 
   const handleChangePin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAdmin && !oldPin.trim()) {
+      setStatusFeedback({ text: 'Please enter your current PIN.', isError: true });
+      return;
+    }
     if (newPin !== confirmPin) {
       setStatusFeedback({ text: 'New PINs do not match.', isError: true });
       return;
@@ -243,7 +273,7 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
           Authorization: `Bearer ${authToken}`,
         },
         body: JSON.stringify({
-          targetUserId: targetUserToChange,
+          targetUserId: isAdmin ? targetUserToChange : currentUser.id,
           oldPin,
           newPin,
         }),
@@ -253,11 +283,11 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
         throw new Error(data.error || 'Failed to update PIN');
       }
 
-      setStatusFeedback({ text: 'PIN updated successfully!' });
+      setStatusFeedback({ text: 'PIN updated successfully! Other sessions for this account were signed out.' });
       setOldPin('');
       setNewPin('');
       setConfirmPin('');
-      setTimeout(() => setStatusFeedback(null), 3000);
+      setTimeout(() => setStatusFeedback(null), 3500);
     } catch (err: any) {
       setStatusFeedback({ text: err.message, isError: true });
     }
@@ -398,21 +428,23 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
             <span>Change PIN</span>
           </button>
 
-          <button
-            type="button"
-            id="tab-settings-guest-pin"
-            onClick={() => setActiveTab('guest-pin')}
-            className={`px-3 py-2 text-xs font-semibold rounded-t-lg transition-colors flex items-center gap-1.5 border-b-2 whitespace-nowrap cursor-pointer ${
-              activeTab === 'guest-pin'
-                ? 'border-amber-700 text-amber-800 dark:text-amber-400 font-bold'
-                : 'border-transparent text-stone-500 hover:text-stone-800 dark:hover:text-stone-200'
-            }`}
-          >
-            <Lock className="w-3.5 h-3.5" />
-            <span>Guest PIN</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              id="tab-settings-guest-pin"
+              onClick={() => setActiveTab('guest-pin')}
+              className={`px-3 py-2 text-xs font-semibold rounded-t-lg transition-colors flex items-center gap-1.5 border-b-2 whitespace-nowrap cursor-pointer ${
+                activeTab === 'guest-pin'
+                  ? 'border-amber-700 text-amber-800 dark:text-amber-400 font-bold'
+                  : 'border-transparent text-stone-500 hover:text-stone-800 dark:hover:text-stone-200'
+              }`}
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Guest PIN</span>
+            </button>
+          )}
 
-          {currentUser.role === 'admin' && (
+          {isAdmin && (
             <button
               type="button"
               id="tab-settings-media"
@@ -473,7 +505,7 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
                         </div>
                       </div>
 
-                      {!isPrimaryOwner && (
+                      {isAdmin && !isPrimaryOwner && (
                         <button
                           type="button"
                           onClick={() => handleRemoveUser(user.id, user.name)}
@@ -487,28 +519,62 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
                   );
                 })}
               </div>
+
+              {isAdmin && (
+                <div className="pt-3 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between gap-3">
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                    Sign out all other devices immediately while keeping this browser signed in.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleRevokeOtherSessions}
+                    disabled={isRevokingSessions}
+                    className="shrink-0 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/60 border border-rose-200 dark:border-rose-900 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {isRevokingSessions ? 'Revoking...' : 'Revoke Other Sessions'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
           {/* TAB 2: Change PIN */}
           {activeTab === 'change-pin' && (
             <form onSubmit={handleChangePin} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                  Select User to update PIN:
-                </label>
-                <select
-                  value={targetUserToChange}
-                  onChange={(e) => setTargetUserToChange(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl"
-                >
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({u.role})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {isAdmin && (
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    Select User to update PIN:
+                  </label>
+                  <select
+                    value={targetUserToChange}
+                    onChange={(e) => setTargetUserToChange(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl"
+                  >
+                    {users.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.role})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {!isAdmin && (
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    Current PIN:
+                  </label>
+                  <input
+                    type="password"
+                    value={oldPin}
+                    onChange={(e) => setOldPin(e.target.value)}
+                    placeholder="Enter existing PIN"
+                    required
+                    className="w-full px-3.5 py-2 text-sm bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl font-mono text-center tracking-widest"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
@@ -539,7 +605,7 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
               <div className="flex justify-end pt-2">
                 <button
                   type="submit"
-                  disabled={!newPin || newPin !== confirmPin}
+                  disabled={!newPin || newPin !== confirmPin || (!isAdmin && !oldPin)}
                   className="px-5 py-2.5 text-xs font-bold bg-amber-800 hover:bg-amber-900 text-white rounded-xl shadow-xs disabled:opacity-50"
                 >
                   Save New PIN
@@ -549,7 +615,7 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
           )}
 
           {/* TAB 3: Guest PIN Management */}
-          {activeTab === 'guest-pin' && (
+          {activeTab === 'guest-pin' && isAdmin && (
             <div className="space-y-4">
               <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/50 space-y-2">
                 <div className="flex items-center gap-2">
@@ -559,12 +625,12 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
                   </h3>
                 </div>
                 <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
-                  Guests use this 4-digit PIN to access the library in a restricted, read-only mode without seeing private reading progress or vinyl purchase prices.
+                  Guests use this PIN to access the library in a restricted, read-only mode without seeing private reading progress or vinyl purchase prices.
                 </p>
                 <div className="mt-2 text-xs font-medium text-stone-700 dark:text-stone-300">
                   Status:{' '}
                   {guestPinInfo?.defaultPinIsActive ? (
-                    <span className="font-bold text-amber-700 dark:text-amber-400">Default PIN (1111) is active</span>
+                    <span className="font-bold text-amber-700 dark:text-amber-400">Weak default PIN (1111) is active — please change it</span>
                   ) : (
                     <span className="font-bold text-emerald-700 dark:text-emerald-400">Custom PIN configured</span>
                   )}
@@ -578,7 +644,7 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
                   </label>
                   <input
                     type="password"
-                    maxLength={10}
+                    maxLength={64}
                     value={guestPinInput}
                     onChange={(e) => setGuestPinInput(e.target.value)}
                     placeholder="Enter new 4+ digit PIN"
@@ -586,17 +652,7 @@ export const AccessControlModal: React.FC<AccessControlModalProps> = ({
                   />
                 </div>
 
-                <div className="flex items-center justify-between pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGuestPinInput('1111');
-                    }}
-                    className="text-xs text-stone-500 hover:text-stone-800 dark:hover:text-stone-300 underline cursor-pointer"
-                  >
-                    Reset to default (1111)
-                  </button>
-
+                <div className="flex items-center justify-end pt-2">
                   <button
                     type="submit"
                     disabled={isSavingGuestPin || guestPinInput.trim().length < 4}

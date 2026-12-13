@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Plus, Sparkles, Upload, Loader2 } from 'lucide-react';
 import { SuggestiveInput } from './SuggestiveInput';
 import { BookCover } from './BookCover';
+import { compressImageFileToDataUrl } from '../lib/imageUpload';
 
 interface QuickAddModalProps {
   isOpen: boolean;
@@ -16,6 +17,7 @@ interface QuickAddModalProps {
   onOpenFullAddWithBarcode: () => void;
   availableLanguages: string[];
   availableGenres: string[];
+  authToken?: string;
 }
 
 export const QuickAddModal: React.FC<QuickAddModalProps> = ({
@@ -25,6 +27,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   onOpenFullAddWithBarcode,
   availableLanguages,
   availableGenres,
+  authToken,
 }) => {
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
@@ -49,7 +52,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     setIsSearchingCover(true);
     setCoverSearchMsg('Searching online book covers...');
     try {
-      const token = localStorage.getItem('home_library_token');
+      const token =
+        authToken ||
+        sessionStorage.getItem('home_library_auth_token') ||
+        localStorage.getItem('home_library_auth_token');
       const res = await fetch('/api/lookup-cover', {
         method: 'POST',
         headers: {
@@ -77,24 +83,19 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     }
   };
 
-  // Upload photo from device
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Upload photo from device with client-side compression
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 8 * 1024 * 1024) {
-      setError('Photo must be under 8MB');
-      return;
+    try {
+      setError('');
+      const compressed = await compressImageFileToDataUrl(file);
+      setCoverUrl(compressed);
+      setCoverSearchMsg('Photo optimized & uploaded!');
+    } catch (err: any) {
+      setError(err?.message || 'Could not process selected photo.');
     }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCoverUrl(reader.result);
-        setCoverSearchMsg('Photo uploaded!');
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
