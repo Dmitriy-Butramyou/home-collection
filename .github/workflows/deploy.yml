@@ -69,7 +69,7 @@ jobs:
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
 
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
 
           if [ -n "$SSH_KNOWN_HOSTS" ]; then
@@ -88,4 +88,22 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o ConnectTimeout=15 \
             "${SSH_USER}@${SSH_HOST}" \
-            "APP_DIR='${TARGET_DIR}' SERVICE_NAME='${TARGET_SERVICE}' '${TARGET_DIR}/deploy/update.sh'"
+            bash -s -- "${TARGET_DIR}" "${TARGET_SERVICE}" "https://github.com/${GITHUB_REPOSITORY}.git" <<'REMOTE_EOF'
+          set -euo pipefail
+          TARGET_DIR="$1"
+          TARGET_SERVICE="$2"
+          REPO_URL="$3"
+
+          if [ ! -d "${TARGET_DIR}/.git" ]; then
+            echo "==> Cloning ${REPO_URL} into ${TARGET_DIR}..."
+            mkdir -p "${TARGET_DIR}"
+            git clone "${REPO_URL}" "${TARGET_DIR}"
+          elif [ ! -f "${TARGET_DIR}/deploy/update.sh" ]; then
+            echo "==> Pulling latest main so deploy/update.sh is available..."
+            git -C "${TARGET_DIR}" fetch origin main
+            git -C "${TARGET_DIR}" checkout main
+            git -C "${TARGET_DIR}" pull --ff-only origin main
+          fi
+
+          APP_DIR="${TARGET_DIR}" SERVICE_NAME="${TARGET_SERVICE}" bash "${TARGET_DIR}/deploy/update.sh"
+          REMOTE_EOF
