@@ -1,9 +1,8 @@
 import crypto from 'crypto';
-import dns from 'dns';
 import net from 'net';
 import path from 'path';
 
-// ================= CRYPTOGRAPHIC PIN / PASSWORD HASHING =================
+// ================= CRYPTOGRAPHIC PASSWORD / PIN HASHING =================
 
 const PBKDF2_V2_ITERATIONS = 210_000;
 const PBKDF2_LEGACY_ITERATIONS = 10_000;
@@ -11,7 +10,7 @@ const PBKDF2_KEYLEN = 64;
 const PBKDF2_DIGEST = 'sha512';
 
 /**
- * Hash a PIN or password using PBKDF2-HMAC-SHA512 with 210,000 iterations (OWASP recommended)
+ * Hash a password or PIN using PBKDF2-HMAC-SHA512 with 210,000 iterations (OWASP recommended)
  * and a unique 16-byte random salt.
  */
 export function hashPin(pin: string, salt?: string): string {
@@ -21,6 +20,8 @@ export function hashPin(pin: string, salt?: string): string {
     .toString('hex');
   return `pbkdf2_v2:${PBKDF2_V2_ITERATIONS}:${actualSalt}:${derivedKey}`;
 }
+
+export const hashPassword = hashPin;
 
 function timingSafeHexEqual(hexA: string, hexB: string): boolean {
   if (!/^[0-9a-f]+$/i.test(hexA) || !/^[0-9a-f]+$/i.test(hexB)) {
@@ -43,7 +44,7 @@ export interface PinVerifyResult {
 }
 
 /**
- * Verify a PIN/password against stored hash (supports pbkdf2_v2 and legacy 10k pbkdf2).
+ * Verify a password/PIN against stored hash (supports pbkdf2_v2 and legacy 10k pbkdf2).
  * Safely guards against malformed hashes or mismatched lengths before timingSafeEqual.
  */
 export function verifyPinWithStatus(pin: string, storedHash: string): PinVerifyResult {
@@ -88,9 +89,13 @@ export function verifyPinWithStatus(pin: string, storedHash: string): PinVerifyR
   return { valid: false, needsRehash: false };
 }
 
+export const verifyPasswordWithStatus = verifyPinWithStatus;
+
 export function verifyPin(pin: string, storedHash: string): boolean {
   return verifyPinWithStatus(pin, storedHash).valid;
 }
+
+export const verifyPassword = verifyPin;
 
 /**
  * Generate a cryptographically random numeric PIN of the given length (default 6 digits).
@@ -99,6 +104,27 @@ export function generateRandomPin(digits = 6): string {
   const max = Math.pow(10, digits);
   const num = crypto.randomInt(0, max);
   return String(num).padStart(digits, '0');
+}
+
+/**
+ * Generate an opaque random bearer session token (64 hex chars / 256 bits).
+ */
+export function generateSessionToken(): string {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+/**
+ * Hash a raw bearer session token with SHA-256 before storing or querying in PostgreSQL.
+ */
+export function hashSessionToken(token: string): string {
+  return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+/**
+ * Generate a cryptographically random URL-safe family invite code.
+ */
+export function generateInviteCode(): string {
+  return crypto.randomBytes(9).toString('base64url');
 }
 
 // ================= RATE LIMITING =================
@@ -183,7 +209,7 @@ export function createRateLimiter(options: { windowMs: number; maxAttempts: numb
   };
 }
 
-// ================= URL VALIDATION & SSRF PROTECTION =================
+// ================= URL & DATA URI VALIDATION =================
 
 const SAFE_DATA_IMAGE_REGEX = /^data:image\/(jpeg|jpg|png|webp|gif|avif);base64,([A-Za-z0-9+/=\s]+)$/i;
 
@@ -221,45 +247,30 @@ export function isPrivateOrReservedIp(ip: string): boolean {
     const b = (val >>> 16) & 0xff;
     const c = (val >>> 8) & 0xff;
 
-    // 0.0.0.0/8 ("this network")
     if (a === 0) return true;
-    // 10.0.0.0/8 (RFC1918 private)
     if (a === 10) return true;
-    // 100.64.0.0/10 (CGNAT / RFC6598)
     if (a === 100 && b >= 64 && b <= 127) return true;
-    // 127.0.0.0/8 (loopback)
     if (a === 127) return true;
-    // 169.254.0.0/16 (link-local & cloud metadata 169.254.169.254)
     if (a === 169 && b === 254) return true;
-    // 172.16.0.0/12 (RFC1918 private)
     if (a === 172 && b >= 16 && b <= 31) return true;
-    // 192.0.0.0/24, 192.0.2.0/24 (IETF / TEST-NET-1)
     if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
-    // 192.168.0.0/16 (RFC1918 private)
     if (a === 192 && b === 168) return true;
-    // 198.18.0.0/15 (benchmarking)
     if (a === 198 && (b === 18 || b === 19)) return true;
-    // 198.51.100.0/24 (TEST-NET-2)
     if (a === 198 && b === 51 && c === 100) return true;
-    // 203.0.113.0/24 (TEST-NET-3)
     if (a === 203 && b === 0 && c === 113) return true;
-    // 224.0.0.0/4 (multicast) and 240.0.0.0/4 (reserved / broadcast)
     if (a >= 224) return true;
 
     return false;
   }
 
-  // IPv6 checks
   const withoutZone = cleaned.split('%')[0];
   if (withoutZone === '::' || withoutZone === '::1') return true;
 
-  // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
   if (withoutZone.startsWith('::ffff:')) {
     const mapped = withoutZone.slice(7);
     if (net.isIPv4(mapped)) {
       return isPrivateOrReservedIp(mapped);
     }
-    // Hex form ::ffff:xxxx:yyyy
     const hexParts = mapped.split(':');
     if (hexParts.length === 2) {
       const hi = parseInt(hexParts[0], 16);
@@ -272,33 +283,31 @@ export function isPrivateOrReservedIp(ip: string): boolean {
     return true;
   }
 
-  // Unique local addresses fc00::/7 (fc.. or fd..)
   if (/^f[cd][0-9a-f]{2}:/.test(withoutZone)) return true;
-  // Link-local fe80::/10 (fe80..febf)
   if (/^fe[89ab][0-9a-f]:/.test(withoutZone)) return true;
-  // Multicast ff00::/8
   if (/^ff[0-9a-f]{2}:/.test(withoutZone)) return true;
-  // IPv4-compatible / 6to4 / Teredo / discard / doc ranges
   if (withoutZone.startsWith('2001:db8:') || withoutZone.startsWith('100::')) return true;
 
   return false;
 }
 
-const SAFE_LOCAL_MEDIA_PATH_REGEX = /^\/media\/(books|vinyls|games)\/[A-Za-z0-9_-]{1,128}\.webp$/;
+const SAFE_LOCAL_UPLOAD_PATH_REGEX =
+  /^\/uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/i;
 
 /**
- * Synchronous syntactic check for cover URLs stored in DB or used for redirects.
- * Rejects javascript:, file:, data:text/html, credentials in URL, and obvious internal hosts.
+ * Synchronous syntactic check for cover/image URLs stored in DB.
+ * Allows empty string, local `/uploads/<uuid>/<uuid>.webp`, or external `http(s)://` URLs.
+ * Rejects `javascript:`, `file:`, `data:text/html`, credentials in URL, and internal hosts.
  */
 export function isSafeCoverUrl(
   rawUrl: string,
-  options: { allowDataImage?: boolean; allowLocalMediaPath?: boolean } = {}
+  options: { allowDataImage?: boolean; allowLocalUploadPath?: boolean } = {}
 ): boolean {
-  const { allowDataImage = false, allowLocalMediaPath = true } = options;
+  const { allowDataImage = false, allowLocalUploadPath = true } = options;
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) return true; // Empty means "no cover"
 
-  if (allowLocalMediaPath && SAFE_LOCAL_MEDIA_PATH_REGEX.test(trimmed)) {
+  if (allowLocalUploadPath && SAFE_LOCAL_UPLOAD_PATH_REGEX.test(trimmed)) {
     return true;
   }
 
@@ -344,42 +353,6 @@ export function isSafeCoverUrl(
 }
 
 /**
- * Async SSRF-safe validation: verifies URL syntax, protocol, hostname, AND resolves DNS
- * to guarantee every returned IP is publicly routable.
- */
-export async function assertSafeExternalUrl(rawUrl: string): Promise<URL> {
-  const trimmed = (rawUrl || '').trim();
-  const normalized = trimmed.startsWith('//') ? `https:${trimmed}` : trimmed;
-
-  if (!isSafeCoverUrl(normalized, { allowDataImage: false, allowLocalMediaPath: false })) {
-    throw new Error('URL is not an allowed external HTTP(S) address.');
-  }
-
-  const parsed = new URL(normalized);
-  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-
-  if (net.isIP(hostname) !== 0) {
-    if (isPrivateOrReservedIp(hostname)) {
-      throw new Error('Refused to fetch private or reserved IP address.');
-    }
-    return parsed;
-  }
-
-  const addresses = await dns.promises.lookup(hostname, { all: true, verbatim: true });
-  if (!addresses || addresses.length === 0) {
-    throw new Error('Could not resolve external hostname.');
-  }
-
-  for (const addr of addresses) {
-    if (isPrivateOrReservedIp(addr.address)) {
-      throw new Error(`Refused to fetch URL resolving to private/reserved IP (${addr.address}).`);
-    }
-  }
-
-  return parsed;
-}
-
-/**
  * Decode a validated base64 data:image/* URI into a Buffer with strict size limits.
  */
 export function decodeSafeDataImageUri(rawUrl: string, maxBytes = 10 * 1024 * 1024): Buffer | null {
@@ -387,7 +360,6 @@ export function decodeSafeDataImageUri(rawUrl: string, maxBytes = 10 * 1024 * 10
   if (!match) return null;
 
   const base64Data = match[2].replace(/\s+/g, '');
-  // Estimate decoded size before allocating
   const estimatedBytes = Math.ceil((base64Data.length * 3) / 4);
   if (estimatedBytes > maxBytes) {
     throw new Error(`Uploaded image exceeds maximum allowed size (${Math.round(maxBytes / (1024 * 1024))} MB).`);
@@ -400,106 +372,15 @@ export function decodeSafeDataImageUri(rawUrl: string, maxBytes = 10 * 1024 * 10
   return buf;
 }
 
-/**
- * SSRF-safe image fetcher with manual redirect validation and strict body size cap.
- */
-export async function fetchSafeExternalImage(
-  rawUrl: string,
-  options: { timeoutMs?: number; maxBytes?: number; maxRedirects?: number } = {}
-): Promise<Buffer> {
-  const { timeoutMs = 10_000, maxBytes = 10 * 1024 * 1024, maxRedirects = 3 } = options;
-  const trimmed = (rawUrl || '').trim();
+// ================= PATH CONFINEMENT, UUID & CSV SANITIZATION =================
 
-  // Support safe inline uploaded data:image/* URIs directly without network fetch
-  if (trimmed.startsWith('data:')) {
-    const decoded = decodeSafeDataImageUri(trimmed, maxBytes);
-    if (!decoded) {
-      throw new Error('Unsupported or unsafe data URI format.');
-    }
-    return decoded;
-  }
-
-  let currentUrl = (await assertSafeExternalUrl(trimmed)).toString();
-
-  for (let hop = 0; hop <= maxRedirects; hop++) {
-    const res = await fetch(currentUrl, {
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'image/webp,image/avif,image/apng,image/*,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-      },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get('location');
-      if (!location) {
-        throw new Error(`HTTP ${res.status} redirect without Location header`);
-      }
-      if (hop === maxRedirects) {
-        throw new Error('Too many redirects while fetching external image.');
-      }
-      const nextUrl = new URL(location, currentUrl).toString();
-      currentUrl = (await assertSafeExternalUrl(nextUrl)).toString();
-      continue;
-    }
-
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-    }
-
-    const contentType = (res.headers.get('content-type') || '').toLowerCase();
-    if (
-      contentType &&
-      !contentType.startsWith('image/') &&
-      !contentType.startsWith('application/octet-stream') &&
-      !contentType.startsWith('binary/octet-stream')
-    ) {
-      throw new Error(`Unexpected content-type for image: ${contentType}`);
-    }
-
-    const contentLengthHeader = res.headers.get('content-length');
-    if (contentLengthHeader && Number(contentLengthHeader) > maxBytes) {
-      throw new Error(`External image exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit.`);
-    }
-
-    // Stream response with hard byte limit to prevent OOM
-    if (!res.body) {
-      throw new Error('Empty response body.');
-    }
-    const reader = res.body.getReader();
-    const chunks: Buffer[] = [];
-    let totalBytes = 0;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        totalBytes += value.byteLength;
-        if (totalBytes > maxBytes) {
-          reader.cancel().catch(() => {});
-          throw new Error(`External image exceeded ${Math.round(maxBytes / (1024 * 1024))} MB size limit.`);
-        }
-        chunks.push(Buffer.from(value));
-      }
-    }
-
-    if (totalBytes === 0) {
-      throw new Error('Downloaded image is empty.');
-    }
-
-    return Buffer.concat(chunks, totalBytes);
-  }
-
-  throw new Error('Failed to fetch external image.');
-}
-
-// ================= PATH CONFINEMENT & CSV SANITIZATION =================
-
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_MEDIA_ID_REGEX = /^[A-Za-z0-9_-]{1,128}$/;
 const SAFE_MEDIA_FILENAME_REGEX = /^[A-Za-z0-9_-]{1,128}\.webp$/;
+
+export function isUuid(value: string): boolean {
+  return typeof value === 'string' && UUID_REGEX.test(value);
+}
 
 export function isSafeMediaId(id: string): boolean {
   return typeof id === 'string' && SAFE_MEDIA_ID_REGEX.test(id);

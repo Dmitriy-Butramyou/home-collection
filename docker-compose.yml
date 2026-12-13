@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: home-collection-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-collection}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-collection}
+      POSTGRES_DB: ${POSTGRES_DB:-home_collection}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - home_collection_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-collection} -d ${POSTGRES_DB:-home_collection}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  home_collection_pgdata:

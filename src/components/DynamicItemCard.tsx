@@ -1,0 +1,213 @@
+import React from 'react';
+import { ExternalLink } from 'lucide-react';
+import {
+  formatFieldValue,
+  getAccentStyle,
+  getCoverField,
+  getPrimaryTitleField,
+  renderCollectionIcon,
+} from '../lib/collectionUi';
+import type { CollectionDetail, CollectionItem } from '../types';
+import { MemberStatusTrackers } from './MemberStatusTrackers';
+
+interface DynamicItemCardProps {
+  collection: CollectionDetail;
+  item: CollectionItem;
+  viewMode: 'grid' | 'list';
+  onOpen: () => void;
+  onUpdateStatus: (
+    itemId: string,
+    userId: string,
+    statusLabelId: string,
+    completedAt?: string | null
+  ) => Promise<void>;
+}
+
+export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
+  collection,
+  item,
+  viewMode,
+  onOpen,
+  onUpdateStatus,
+}) => {
+  const titleField = getPrimaryTitleField(collection.fields);
+  const coverField = getCoverField(collection.fields);
+  const accent = getAccentStyle(collection.accentColor);
+
+  const titleText =
+    (titleField && item.data[titleField.fieldKey]
+      ? String(item.data[titleField.fieldKey])
+      : '') || 'Untitled Item';
+
+  const coverUrl =
+    coverField && typeof item.data[coverField.fieldKey] === 'string'
+      ? String(item.data[coverField.fieldKey])
+      : '';
+
+  const cardFields = collection.fields.filter(
+    (f) =>
+      f.showOnCard &&
+      f.fieldKey !== titleField?.fieldKey &&
+      f.fieldKey !== coverField?.fieldKey &&
+      f.fieldType !== 'image' &&
+      item.data[f.fieldKey] !== null &&
+      item.data[f.fieldKey] !== undefined &&
+      String(item.data[f.fieldKey]).trim() !== ''
+  );
+
+  if (viewMode === 'list') {
+    return (
+      <div
+        onClick={onOpen}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpen();
+          }
+        }}
+        className="group bg-white border border-stone-200/90 hover:border-stone-300 rounded-2xl p-3.5 shadow-sm hover:shadow-md transition-all flex items-center gap-4 cursor-pointer"
+      >
+        {coverField && (
+          <div className="w-14 h-18 rounded-xl overflow-hidden bg-stone-100 border border-stone-200/60 shrink-0 flex items-center justify-center">
+            {coverUrl ? (
+              <img
+                src={coverUrl}
+                alt={titleText}
+                referrerPolicy="no-referrer"
+                loading="lazy"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className={`${accent.iconText} opacity-50`}>
+                {renderCollectionIcon(collection.icon, 'w-5 h-5')}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex-1 min-w-0 space-y-1.5">
+          <h3 className="font-semibold text-stone-900 text-sm sm:text-base truncate group-hover:text-stone-700">
+            {titleText}
+          </h3>
+
+          {cardFields.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500">
+              {cardFields.slice(0, 6).map((field) => {
+                const formatted = formatFieldValue(field, item.data[field.fieldKey]);
+                return (
+                  <span key={field.fieldKey} className="inline-flex items-center gap-1 truncate max-w-[200px]">
+                    <span className="text-stone-400">{field.label}:</span>
+                    <span className="font-medium text-stone-700 truncate">{formatted}</span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          {collection.statusTrackingEnabled && item.memberStatuses.length > 0 && (
+            <MemberStatusTrackers
+              trackerName={collection.statusTrackerName}
+              statuses={item.memberStatuses}
+              statusLabels={collection.statusLabels}
+              canEdit={collection.canEdit}
+              compact
+              onUpdateStatus={(userId, statusLabelId, completedAt) =>
+                onUpdateStatus(item.id, userId, statusLabelId, completedAt)
+              }
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      onClick={onOpen}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      className="group bg-white border border-stone-200/90 hover:border-stone-300 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col cursor-pointer"
+    >
+      {coverField && (
+        <div className="aspect-[4/3] bg-stone-100 relative overflow-hidden flex items-center justify-center border-b border-stone-100">
+          {coverUrl ? (
+            <img
+              src={coverUrl}
+              alt={titleText}
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+            />
+          ) : (
+            <div
+              className={`w-12 h-12 rounded-2xl flex items-center justify-center ${accent.iconBg} ${accent.iconText} opacity-75`}
+            >
+              {renderCollectionIcon(collection.icon, 'w-6 h-6')}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+        <div className="space-y-2">
+          <h3 className="font-semibold text-stone-900 text-base leading-snug line-clamp-2 group-hover:text-stone-700">
+            {titleText}
+          </h3>
+
+          {cardFields.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {cardFields.slice(0, 5).map((field) => {
+                const formatted = formatFieldValue(field, item.data[field.fieldKey]);
+                if (field.fieldType === 'url') {
+                  return (
+                    <span
+                      key={field.fieldKey}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 text-stone-600 text-[11px] font-medium"
+                    >
+                      <ExternalLink className="w-2.5 h-2.5" />
+                      {field.label}
+                    </span>
+                  );
+                }
+                return (
+                  <span
+                    key={field.fieldKey}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] max-w-full truncate ${
+                      field.fieldType === 'currency'
+                        ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200/70'
+                        : 'bg-stone-100/90 text-stone-700 font-medium'
+                    }`}
+                    title={`${field.label}: ${formatted}`}
+                  >
+                    <span className="truncate">{formatted}</span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {collection.statusTrackingEnabled && item.memberStatuses.length > 0 && (
+          <MemberStatusTrackers
+            trackerName={collection.statusTrackerName}
+            statuses={item.memberStatuses}
+            statusLabels={collection.statusLabels}
+            canEdit={collection.canEdit}
+            compact
+            onUpdateStatus={(userId, statusLabelId, completedAt) =>
+              onUpdateStatus(item.id, userId, statusLabelId, completedAt)
+            }
+          />
+        )}
+      </div>
+    </div>
+  );
+};

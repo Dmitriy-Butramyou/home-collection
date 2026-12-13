@@ -1,27 +1,18 @@
+import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import path from 'path';
-import { initializeMediaStorage } from './src/lib/mediaOptimizationService';
-import { syncVinylsWithFirestore } from './src/lib/vinylServer';
-import { syncGamesWithFirestore } from './src/lib/gameServer';
+import { closePool } from './src/lib/db';
+import { runMigrations } from './src/lib/migrate';
 import {
-  loadAuthData,
-  syncAuthWithFirestore,
-  startSessionPruneTimer,
+  enforceGuestReadOnly,
   registerAuthRoutes,
+  startSessionPruneTimer,
 } from './src/server/auth';
-import {
-  loadBooks,
-  syncBooksWithFirestore,
-  registerBookRoutes,
-} from './src/server/books';
-import { registerVinylRoutes } from './src/server/vinyls';
-import { registerGameRoutes } from './src/server/games';
-import {
-  triggerLocalizationIfOwner,
-  batchTriggerLocalizationIfOwner,
-  warmMissingMedia,
-  registerMediaRoutes,
-} from './src/server/media';
+import { registerFamilyRoutes } from './src/server/families';
+import { registerGuestRoutes } from './src/server/guests';
+import { registerCollectionRoutes } from './src/server/collections';
+import { registerItemRoutes } from './src/server/items';
+import { registerUploadRoutes } from './src/server/uploads';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -40,13 +31,8 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
 
 app.use(express.json({ limit: '15mb' }));
 
-// Ensure public/media subdirectories exist on startup
-initializeMediaStorage();
-
-// Load local disk caches & start periodic expired session pruning
-loadAuthData();
-loadBooks();
-startSessionPruneTimer();
+// Global defense-in-depth read-only enforcement for Guest sessions
+app.use(enforceGuestReadOnly);
 
 app.get('/favicon.ico', (_req: Request, res: Response) => {
   res.sendFile(path.join(process.cwd(), 'public', 'favicon.svg'), {
@@ -54,49 +40,35 @@ app.get('/favicon.ico', (_req: Request, res: Response) => {
   });
 });
 
-// Register domain API & media routes
-const localizationDeps = {
-  triggerLocalizationIfOwner,
-  batchTriggerLocalizationIfOwner,
-};
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({ ok: true });
+});
 
+// Register modular domain routes
 registerAuthRoutes(app);
-registerBookRoutes(app, localizationDeps);
-registerVinylRoutes(app, localizationDeps);
-registerGameRoutes(app, localizationDeps);
-registerMediaRoutes(app);
+registerFamilyRoutes(app);
+registerGuestRoutes(app);
+registerCollectionRoutes(app);
+registerItemRoutes(app);
+registerUploadRoutes(app);
 
 // Return JSON 404 for unknown API routes (never fall through to SPA HTML)
 app.all('/api/*', (_req: Request, res: Response) => {
   res.status(404).json({ error: 'API endpoint not found.' });
 });
 
-async function initialCloudSync(): Promise<void> {
-  const syncPromise = Promise.allSettled([
-    syncAuthWithFirestore(),
-    syncBooksWithFirestore(),
-    syncVinylsWithFirestore(),
-    syncGamesWithFirestore(),
-  ]);
-
-  // Wait up to 5 seconds so startup sync finishes before serving requests, without stalling offline boots
-  await Promise.race([
-    syncPromise,
-    new Promise((resolve) => setTimeout(resolve, 5000)),
-  ]);
-
-  // Warm missing media covers asynchronously after sync completes
-  syncPromise
-    .then(() => {
-      warmMissingMedia('books').catch(console.error);
-      warmMissingMedia('vinyls').catch(console.error);
-      warmMissingMedia('games').catch(console.error);
-    })
-    .catch(console.error);
-}
-
 async function startServer(): Promise<void> {
-  await initialCloudSync();
+  try {
+    const applied = await runMigrations();
+    if (applied.length > 0) {
+      console.log(`[DB] Applied migrations: ${applied.join(', ')}`);
+    }
+  } catch (err) {
+    console.error('[DB] Failed to run migrations on startup:', err);
+    process.exit(1);
+  }
+
+  startSessionPruneTimer();
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -113,9 +85,19 @@ async function startServer(): Promise<void> {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
+
+  const shutdown = async () => {
+    server.close(async () => {
+      await closePool().catch(() => {});
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
 startServer();
