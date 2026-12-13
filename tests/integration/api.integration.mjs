@@ -107,7 +107,7 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
   });
 
   it('exercises multi-user auth, personal vs family collections, shared schema editing, 3rd-member status scaling, strict Guest privacy, uploads, search, and CSV', async () => {
-    // 1. Register User A & User B, test login & session token
+    // 1. Register User A (first user -> auto-approved admin) & User B (subsequent -> pending approval)
     const regA = await api(baseUrl, '/api/auth/register', {
       method: 'POST',
       body: {
@@ -118,6 +118,8 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
       },
     });
     assert.equal(regA.status, 201);
+    assert.equal(regA.data.pendingApproval, false);
+    assert.equal(regA.data.principal.isAdmin, true);
     const tokenA = regA.data.token;
     const userAId = regA.data.principal.id;
 
@@ -131,8 +133,49 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
       },
     });
     assert.equal(regB.status, 201);
-    const tokenB = regB.data.token;
-    const userBId = regB.data.principal.id;
+    assert.equal(regB.data.pendingApproval, true);
+    assert.equal(regB.data.token, undefined);
+
+    // Pending User B cannot sign in yet
+    const pendingLoginB = await api(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { identifier: 'bob', password: 'password123' },
+    });
+    assert.equal(pendingLoginB.status, 403);
+    assert.equal(pendingLoginB.data.code, 'ACCOUNT_PENDING');
+
+    // Admin Alice sees 1 pending user in /api/auth/me and /api/admin/users, then approves Bob
+    const meA = await api(baseUrl, '/api/auth/me', { token: tokenA });
+    assert.equal(meA.status, 200);
+    assert.equal(meA.data.pendingUsersCount, 1);
+
+    const adminList = await api(baseUrl, '/api/admin/users', { token: tokenA });
+    assert.equal(adminList.status, 200);
+    assert.equal(adminList.data.counts.pending, 1);
+    const bobRecord = adminList.data.users.find((u) => u.username === 'bob');
+    assert.ok(bobRecord);
+    const userBId = bobRecord.id;
+
+    const approveB = await api(baseUrl, `/api/admin/users/${userBId}/approval`, {
+      method: 'PATCH',
+      token: tokenA,
+      body: { status: 'approved' },
+    });
+    assert.equal(approveB.status, 200);
+    assert.equal(approveB.data.user.approvalStatus, 'approved');
+
+    // Now Bob can sign in and receives a non-admin user session
+    const loginB = await api(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { identifier: 'bob', password: 'password123' },
+    });
+    assert.equal(loginB.status, 200);
+    assert.equal(loginB.data.principal.isAdmin, false);
+    const tokenB = loginB.data.token;
+
+    // Non-admin Bob is rejected from admin endpoints
+    const bobAdminTry = await api(baseUrl, '/api/admin/users', { token: tokenB });
+    assert.equal(bobAdminTry.status, 403);
 
     // Verify login works with username or email
     const loginA = await api(baseUrl, '/api/auth/login', {
@@ -141,6 +184,7 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
     });
     assert.equal(loginA.status, 200);
     assert.equal(loginA.data.principal.username, 'alice');
+    assert.equal(loginA.data.principal.isAdmin, true);
 
     // Verify raw bearer token is NOT stored in sessions table (only SHA-256 hash)
     const rawSessionCheck = await pool.query(
@@ -315,7 +359,7 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
     });
     assert.equal(item2Res.status, 201);
 
-    // 6. 3rd-Member Auto Status Scaling: User C joins via invite code
+    // 6. 3rd-Member Auto Status Scaling: User C registers -> Admin approves -> joins via invite code
     const regC = await api(baseUrl, '/api/auth/register', {
       method: 'POST',
       body: {
@@ -326,8 +370,26 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
       },
     });
     assert.equal(regC.status, 201);
-    const tokenC = regC.data.token;
-    const userCId = regC.data.principal.id;
+    assert.equal(regC.data.pendingApproval, true);
+
+    const adminListAfterC = await api(baseUrl, '/api/admin/users', { token: tokenA });
+    const charlieRecord = adminListAfterC.data.users.find((u) => u.username === 'charlie');
+    assert.ok(charlieRecord);
+    const userCId = charlieRecord.id;
+
+    const approveC = await api(baseUrl, `/api/admin/users/${userCId}/approval`, {
+      method: 'PATCH',
+      token: tokenA,
+      body: { status: 'approved' },
+    });
+    assert.equal(approveC.status, 200);
+
+    const loginC = await api(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { identifier: 'charlie', password: 'password123' },
+    });
+    assert.equal(loginC.status, 200);
+    const tokenC = loginC.data.token;
 
     const joinC = await api(baseUrl, '/api/families/join', {
       method: 'POST',
@@ -367,7 +429,19 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
     assert.equal(charlieStatus.statusLabel, 'Completed Book');
     assert.equal(charlieStatus.completedAt, '2026-12-13');
 
-    // 7. Named Guest Account & Privacy Enforcement
+    // 7. Named Guest Account & Privacy Enforcement (via unified /api/auth/login AND /api/auth/guest-login)
+    const guestCollision = await api(baseUrl, '/api/guests', {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        username: 'alice',
+        displayName: 'Colliding Guest',
+        password: 'guest-pin-42',
+        collectionIds: [sharedColId],
+      },
+    });
+    assert.equal(guestCollision.status, 409);
+
     const guestCreate = await api(baseUrl, '/api/guests', {
       method: 'POST',
       token: tokenA,
@@ -381,12 +455,23 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
     });
     assert.equal(guestCreate.status, 201);
 
-    const guestLogin = await api(baseUrl, '/api/auth/guest-login', {
+    // Shared read-only guest signs in directly via the unified /api/auth/login endpoint
+    const unifiedGuestLogin = await api(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { identifier: 'guest_friend', password: 'guest-pin-42' },
+    });
+    assert.equal(unifiedGuestLogin.status, 200);
+    assert.equal(unifiedGuestLogin.data.principal.type, 'guest');
+    assert.equal(unifiedGuestLogin.data.principal.username, 'guest_friend');
+    const guestToken = unifiedGuestLogin.data.token;
+
+    // Legacy /api/auth/guest-login continues working too
+    const legacyGuestLogin = await api(baseUrl, '/api/auth/guest-login', {
       method: 'POST',
       body: { username: 'guest_friend', password: 'guest-pin-42' },
     });
-    assert.equal(guestLogin.status, 200);
-    const guestToken = guestLogin.data.token;
+    assert.equal(legacyGuestLogin.status, 200);
+    assert.equal(legacyGuestLogin.data.principal.type, 'guest');
 
     // Guest sees ONLY sharedColId
     const guestCols = await api(baseUrl, '/api/collections', { token: guestToken });
@@ -491,7 +576,39 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
     assert.equal(delItem.status, 200);
     assert.equal(fs.existsSync(localFilePath), false, 'Uploaded WebP file deleted on item delete');
 
-    // 10. Logout invalidates session
+    // 10. Admin password reset & revocation immediately invalidate user sessions
+    const resetC = await api(baseUrl, `/api/admin/users/${userCId}/reset-password`, {
+      method: 'POST',
+      token: tokenA,
+      body: { password: 'newpassword456' },
+    });
+    assert.equal(resetC.status, 200);
+    const oldTokenC = await api(baseUrl, '/api/auth/me', { token: tokenC });
+    assert.equal(oldTokenC.status, 401);
+
+    const loginCNewPw = await api(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { identifier: 'charlie', password: 'newpassword456' },
+    });
+    assert.equal(loginCNewPw.status, 200);
+    const freshTokenC = loginCNewPw.data.token;
+
+    const rejectC = await api(baseUrl, `/api/admin/users/${userCId}/approval`, {
+      method: 'PATCH',
+      token: tokenA,
+      body: { status: 'rejected' },
+    });
+    assert.equal(rejectC.status, 200);
+    const revokedMeC = await api(baseUrl, '/api/auth/me', { token: freshTokenC });
+    assert.equal(revokedMeC.status, 401);
+    const rejectedLoginC = await api(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { identifier: 'charlie', password: 'newpassword456' },
+    });
+    assert.equal(rejectedLoginC.status, 403);
+    assert.equal(rejectedLoginC.data.code, 'ACCOUNT_REJECTED');
+
+    // 11. Logout invalidates session
     const logoutRes = await api(baseUrl, '/api/auth/logout', {
       method: 'POST',
       token: guestToken,

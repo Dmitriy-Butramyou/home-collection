@@ -2,13 +2,27 @@ import type { FieldType, StatusColor } from './lib/fieldCatalog';
 
 export type { FieldType, StatusColor };
 
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
+
 export interface AuthPrincipal {
-  type: 'user' | 'guest';
+  type: 'user' | 'guest' | 'local_guest';
   id: string;
   email?: string;
   username: string;
   displayName: string;
+  isAdmin?: boolean;
   familyId?: string | null;
+}
+
+export interface AdminUserRecord {
+  id: string;
+  email: string;
+  username: string;
+  displayName: string;
+  isAdmin: boolean;
+  approvalStatus: ApprovalStatus;
+  approvedAt: string | null;
+  createdAt: string;
 }
 
 export interface BasicFamily {
