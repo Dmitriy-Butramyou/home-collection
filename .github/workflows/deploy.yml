@@ -1,18 +1,53 @@
-name: Deploy to Production
+name: Deploy & Release
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      version_bump:
+        description: 'Release version bump strategy'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
 
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+permissions:
+  contents: write
+  packages: write
+  deployments: write
+
+env:
+  PRODUCTION_URL: https://collection.dzmitry-butramyou.com
+
 jobs:
-  verify:
-    name: Lint, Test & Build
+  test:
+    name: Test & Build on main
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: collection
+          POSTGRES_PASSWORD: collection
+          POSTGRES_DB: home_collection_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U collection -d home_collection_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,10 +70,19 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+      - name: Run PostgreSQL integration tests
+        env:
+          TEST_DATABASE_URL: postgres://collection:collection@127.0.0.1:5432/home_collection_test
+        run: node --test 'tests/integration/api.integration.mjs'
+
   deploy:
-    name: Deploy over SSH
-    needs: verify
+    name: Deploy to Production
+    needs: test
     runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://collection.dzmitry-butramyou.com
+
     steps:
       - name: Validate SSH secrets
         env:
@@ -107,3 +151,147 @@ jobs:
 
           APP_DIR="${TARGET_DIR}" SERVICE_NAME="${TARGET_SERVICE}" bash "${TARGET_DIR}/deploy/update.sh"
           REMOTE_EOF
+
+      - name: Verify live production endpoint
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 10); do
+            if curl -fsS "${PRODUCTION_URL}/api/health" | grep -q '"ok":true'; then
+              echo "Production verified healthy at ${PRODUCTION_URL}/api/health"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Error: ${PRODUCTION_URL}/api/health did not return healthy response." >&2
+          exit 1
+
+  release:
+    name: Create Release & Publish Production Package
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://collection.dzmitry-butramyou.com
+
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute next semantic version
+        id: version
+        env:
+          BUMP_OVERRIDE: ${{ inputs.version_bump || 'auto' }}
+        run: |
+          set -euo pipefail
+          LAST_TAG="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1 || true)"
+
+          if [ -z "$LAST_TAG" ]; then
+            NEXT_VERSION="v1.0.0"
+          else
+            VER="${LAST_TAG#v}"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$VER"
+            COMMITS="$(git log "${LAST_TAG}..HEAD" --pretty=format:'%s%n%b' || true)"
+
+            BUMP="$BUMP_OVERRIDE"
+            if [ "$BUMP" = "auto" ]; then
+              if echo "$COMMITS" | grep -Eq 'BREAKING CHANGE|^[a-z]+(\([^)]+\))?!:'; then
+                BUMP="major"
+              elif echo "$COMMITS" | grep -Eq '^feat(\([^)]+\))?:'; then
+                BUMP="minor"
+              else
+                BUMP="patch"
+              fi
+            fi
+
+            case "$BUMP" in
+              major)
+                MAJOR=$((MAJOR + 1))
+                MINOR=0
+                PATCH=0
+                ;;
+              minor)
+                MINOR=$((MINOR + 1))
+                PATCH=0
+                ;;
+              *)
+                PATCH=$((PATCH + 1))
+                ;;
+            esac
+
+            NEXT_VERSION="v${MAJOR}.${MINOR}.${PATCH}"
+          fi
+
+          # Ensure tag is unique even on manual re-runs of the same commit
+          while git rev-parse -q --verify "refs/tags/${NEXT_VERSION}" >/dev/null 2>&1; do
+            VER="${NEXT_VERSION#v}"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$VER"
+            NEXT_VERSION="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+          done
+
+          echo "last_tag=${LAST_TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${NEXT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Next release version: ${NEXT_VERSION} (previous: ${LAST_TAG:-none})"
+
+      - name: Build and push production container to GitHub Packages (GHCR)
+        id: package
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          REPO_LOWER="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          IMAGE="ghcr.io/${REPO_LOWER}"
+          DEPLOYED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.url=${PRODUCTION_URL}" \
+            --label "org.opencontainers.image.version=${VERSION}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.created=${DEPLOYED_AT}" \
+            --label "org.opencontainers.image.title=Home Collection" \
+            --label "org.opencontainers.image.description=Home Collection ${VERSION} — deployed to production at ${PRODUCTION_URL}" \
+            --label "com.github.environment=production" \
+            --label "com.github.deployed_url=${PRODUCTION_URL}" \
+            -t "${IMAGE}:${VERSION}" \
+            -t "${IMAGE}:production" \
+            -t "${IMAGE}:latest" \
+            .
+
+          docker push "${IMAGE}:${VERSION}"
+          docker push "${IMAGE}:production"
+          docker push "${IMAGE}:latest"
+
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "deployed_at=${DEPLOYED_AT}" >> "$GITHUB_OUTPUT"
+
+      - name: Create Git tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          IMAGE: ${{ steps.package.outputs.image }}
+          DEPLOYED_AT: ${{ steps.package.outputs.deployed_at }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="${GITHUB_SHA::7}"
+          NOTES_HEADER="$(cat <<EOF
+          ### Production Deployment & Package
+          - **Environment:** \`production\` (Live & Verified Healthy at ${DEPLOYED_AT})
+          - **Production URL:** ${PRODUCTION_URL}
+          - **GitHub Package (GHCR):** \`${IMAGE}:${VERSION}\` (also tagged \`production\` and \`latest\`)
+          - **Commit:** \`${SHORT_SHA}\`
+          - **Workflow Run:** ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          ---
+          EOF
+          )"
+
+          gh release create "${VERSION}" \
+            --target "${GITHUB_SHA}" \
+            --title "${VERSION} (Production)" \
+            --generate-notes \
+            --notes "${NOTES_HEADER}"
