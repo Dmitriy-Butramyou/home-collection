@@ -1,372 +1,430 @@
-import React, { useState, useEffect } from 'react';
-import { AuthUser } from '../types';
+import React, { useState } from 'react';
 import {
-  Lock,
-  KeyRound,
-  ArrowRight,
   AlertCircle,
+  ArrowRight,
+  Eye,
+  KeyRound,
+  Layers,
+  Lock,
+  Mail,
+  Sparkles,
+  User,
+  UserPlus,
   Users,
-  ShieldCheck,
-  UserCheck,
-  Delete,
-  Unlock,
 } from 'lucide-react';
+import { apiRequest, ApiError } from '../lib/api';
+import type { AuthPrincipal, BasicFamily } from '../types';
 
 interface AuthGateProps {
-  allowedProfiles?: AuthUser[];
-  onLoginSuccess: (token: string, user: AuthUser, rememberMe?: boolean) => void;
+  pendingInviteCode?: string | null;
+  onAuthSuccess: (
+    token: string,
+    principal: AuthPrincipal,
+    families: BasicFamily[],
+    rememberMe: boolean
+  ) => void;
 }
 
-export const AuthGate: React.FC<AuthGateProps> = ({ onLoginSuccess }) => {
-  const [accessMode, setAccessMode] = useState<'guest' | 'owner'>('guest');
+type AuthMode = 'login' | 'register' | 'guest';
 
-  // Guest PIN state
-  const [guestPin, setGuestPin] = useState('');
-  const [isGuestLoading, setIsGuestLoading] = useState(false);
-  const [guestError, setGuestError] = useState<string | null>(null);
+export const AuthGate: React.FC<AuthGateProps> = ({ pendingInviteCode, onAuthSuccess }) => {
+  const [mode, setMode] = useState<AuthMode>(pendingInviteCode ? 'register' : 'login');
 
-  // Owner form state
-  const [ownerUsername, setOwnerUsername] = useState('');
-  const [ownerPassword, setOwnerPassword] = useState('');
-  const [ownerRememberMe, setOwnerRememberMe] = useState(false);
-  const [isOwnerLoading, setIsOwnerLoading] = useState(false);
-  const [ownerError, setOwnerError] = useState<string | null>(null);
+  // Sign In state
+  const [identifier, setIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
 
-  // Handle Guest PIN pad button press
-  const handlePinDigit = (digit: string) => {
-    if (guestPin.length < 8) {
-      setGuestPin((prev) => prev + digit);
-      setGuestError(null);
-    }
+  // Register state
+  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [registerPassword, setRegisterPassword] = useState('');
+
+  // Guest state
+  const [guestUsername, setGuestUsername] = useState('');
+  const [guestPassword, setGuestPassword] = useState('');
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const switchMode = (next: AuthMode) => {
+    setMode(next);
+    setError(null);
   };
 
-  const handlePinBackspace = () => {
-    setGuestPin((prev) => prev.slice(0, -1));
-    setGuestError(null);
-  };
-
-  const handlePinClear = () => {
-    setGuestPin('');
-    setGuestError(null);
-  };
-
-  // Submit Guest PIN
-  const handleGuestSubmit = async (pinToVerify?: string) => {
-    const finalPin = (pinToVerify !== undefined ? pinToVerify : guestPin).trim();
-    if (!finalPin) {
-      setGuestError('Please enter your 4-digit PIN');
-      return;
-    }
-
-    setGuestError(null);
-    setIsGuestLoading(true);
-
-    try {
-      const res = await fetch('/api/auth/guest-login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: finalPin }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Incorrect Guest PIN');
-      }
-
-      onLoginSuccess(data.token, data.user, false);
-    } catch (err: any) {
-      setGuestError(err.message || 'Incorrect PIN');
-      setGuestPin('');
-    } finally {
-      setIsGuestLoading(false);
-    }
-  };
-
-  // Submit Owner Login
-  const handleOwnerSubmit = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ownerUsername.trim()) {
-      setOwnerError('Username is required');
-      return;
-    }
-    if (!ownerPassword.trim()) {
-      setOwnerError('Password or PIN is required');
-      return;
-    }
-
-    setOwnerError(null);
-    setIsOwnerLoading(true);
-
+    setError(null);
+    setLoading(true);
     try {
-      const res = await fetch('/api/auth/owner-login', {
+      const res = await apiRequest<{
+        token: string;
+        principal: AuthPrincipal;
+        families: BasicFamily[];
+      }>('/api/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: ownerUsername.trim(),
-          password: ownerPassword.trim(),
-          rememberMe: ownerRememberMe,
-        }),
+        body: {
+          identifier: identifier.trim(),
+          password: loginPassword,
+          rememberMe,
+        },
+        skipAuthRedirect: true,
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Invalid credentials');
-      }
-
-      onLoginSuccess(data.token, data.user, ownerRememberMe);
-    } catch (err: any) {
-      setOwnerError(err.message || 'Authentication failed');
+      onAuthSuccess(res.token, res.principal, res.families, rememberMe);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to sign in.');
     } finally {
-      setIsOwnerLoading(false);
+      setLoading(false);
     }
   };
 
-  // Allow physical keyboard entry on guest pin pad
-  useEffect(() => {
-    if (accessMode !== 'guest') return;
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await apiRequest<{
+        token: string;
+        principal: AuthPrincipal;
+        families: BasicFamily[];
+      }>('/api/auth/register', {
+        method: 'POST',
+        body: {
+          email: email.trim(),
+          username: username.trim(),
+          displayName: displayName.trim(),
+          password: registerPassword,
+          rememberMe: true,
+        },
+        skipAuthRedirect: true,
+      });
+      onAuthSuccess(res.token, res.principal, res.families, true);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to create account.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key >= '0' && e.key <= '9') {
-        handlePinDigit(e.key);
-      } else if (e.key === 'Backspace') {
-        handlePinBackspace();
-      } else if (e.key === 'Enter') {
-        handleGuestSubmit();
-      } else if (e.key === 'Escape') {
-        handlePinClear();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [accessMode, guestPin]);
+  const handleGuestLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await apiRequest<{
+        token: string;
+        principal: AuthPrincipal;
+        families: BasicFamily[];
+      }>('/api/auth/guest-login', {
+        method: 'POST',
+        body: {
+          username: guestUsername.trim(),
+          password: guestPassword,
+        },
+        skipAuthRedirect: true,
+      });
+      onAuthSuccess(res.token, res.principal, [], false);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to sign in as guest.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-stone-950 text-stone-100 flex flex-col justify-center items-center p-4 selection:bg-amber-900">
-      {/* Background ambient lighting */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-amber-900/15 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-1/4 left-1/2 -translate-x-1/2 translate-y-1/2 w-96 h-96 bg-stone-800/20 rounded-full blur-3xl pointer-events-none" />
+    <div className="min-h-screen bg-[#FAF9F6] text-stone-900 flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden">
+      {/* Subtle warm atmospheric background */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-32 -right-24 w-96 h-96 rounded-full bg-amber-100/50 blur-3xl" />
+        <div className="absolute -bottom-32 -left-24 w-96 h-96 rounded-full bg-emerald-100/40 blur-3xl" />
+      </div>
 
-      <div className="relative z-10 w-full max-w-md bg-stone-900/90 border border-stone-800 backdrop-blur-xl rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6 animate-in fade-in zoom-in-95 duration-200">
-        {/* Header Branding */}
+      <div className="relative w-full max-w-md space-y-6">
+        {/* Brand Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-amber-700/30 border border-amber-600/40 text-amber-400 mb-1 shadow-inner">
-            <Lock className="w-6 h-6" />
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-stone-900 text-amber-300 shadow-lg shadow-stone-900/10 mb-1">
+            <Layers className="w-7 h-7" />
           </div>
-          <h1 className="font-editorial text-2xl sm:text-3xl font-bold tracking-tight text-white">
+          <h1 className="font-editorial text-4xl font-semibold tracking-tight text-stone-900">
             Home Collection
           </h1>
-          <p className="text-xs text-stone-400 max-w-xs mx-auto">
-            Private catalog of physical books, vinyl pressings, and board games.
+          <p className="text-sm text-stone-500 max-w-xs mx-auto">
+            Customizable personal &amp; family collections with flexible fields, member trackers, and private guest access.
           </p>
         </div>
 
-        {/* Mode Selector Tabs */}
-        <div className="grid grid-cols-2 p-1 bg-stone-950/80 rounded-2xl border border-stone-800">
-          <button
-            type="button"
-            id="tab-guest-access"
-            onClick={() => {
-              setAccessMode('guest');
-              setGuestError(null);
-            }}
-            className={`flex items-center justify-center gap-2 py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-              accessMode === 'guest'
-                ? 'bg-amber-700 text-white shadow-md'
-                : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Guest Access</span>
-          </button>
-
-          <button
-            type="button"
-            id="tab-owner-access"
-            onClick={() => {
-              setAccessMode('owner');
-              setOwnerError(null);
-            }}
-            className={`flex items-center justify-center gap-2 py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-              accessMode === 'owner'
-                ? 'bg-stone-800 text-amber-300 border border-stone-700/80 shadow-md'
-                : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>Owner Login</span>
-          </button>
-        </div>
-
-        {/* ================= GUEST ACCESS (PIN PAD) ================= */}
-        {accessMode === 'guest' && (
-          <div className="space-y-5 animate-in fade-in duration-150">
-            <div className="text-center space-y-1">
-              <p className="text-xs font-semibold text-stone-300">
-                Enter 4-digit Guest PIN
+        {/* Invite banner if arrived via ?invite=CODE */}
+        {pendingInviteCode && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3 text-sm text-amber-950">
+            <Users className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">You have a Family invite code ready!</p>
+              <p className="text-amber-800/90 text-xs mt-0.5">
+                Sign in or create an account below to automatically join with code{' '}
+                <span className="font-mono font-semibold bg-amber-100 px-1.5 py-0.5 rounded">
+                  {pendingInviteCode}
+                </span>
+                .
               </p>
-            </div>
-
-            {/* Error Message */}
-            {guestError && (
-              <div className="p-3 bg-rose-950/60 border border-rose-800 text-rose-300 text-xs rounded-xl flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                <span>{guestError}</span>
-              </div>
-            )}
-
-            {/* PIN Dots Display */}
-            <div className="flex justify-center items-center gap-3 py-2">
-              {[0, 1, 2, 3].map((idx) => {
-                const filled = guestPin.length > idx;
-                return (
-                  <div
-                    key={idx}
-                    className={`w-4 h-4 rounded-full border-2 transition-all duration-150 ${
-                      filled
-                        ? 'bg-amber-500 border-amber-400 scale-110 shadow-sm shadow-amber-500/50'
-                        : 'bg-stone-950 border-stone-700'
-                    }`}
-                  />
-                );
-              })}
-            </div>
-
-            {/* Interactive PIN Pad Grid */}
-            <div className="grid grid-cols-3 gap-2.5 max-w-[280px] mx-auto pt-1">
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
-                <button
-                  key={digit}
-                  type="button"
-                  id={`btn-pin-${digit}`}
-                  onClick={() => handlePinDigit(digit)}
-                  className="h-14 rounded-2xl bg-stone-950/70 hover:bg-stone-800 border border-stone-800 hover:border-amber-600/50 text-white font-mono text-xl font-bold transition-all active:scale-95 flex items-center justify-center cursor-pointer shadow-sm select-none"
-                >
-                  {digit}
-                </button>
-              ))}
-
-              {/* Clear / Backspace */}
-              <button
-                type="button"
-                id="btn-pin-backspace"
-                onClick={handlePinBackspace}
-                className="h-14 rounded-2xl bg-stone-950/40 hover:bg-stone-800/80 border border-stone-800 text-stone-400 hover:text-stone-200 transition-all active:scale-95 flex items-center justify-center cursor-pointer select-none"
-                title="Backspace"
-              >
-                <Delete className="w-5 h-5" />
-              </button>
-
-              {/* 0 */}
-              <button
-                type="button"
-                id="btn-pin-0"
-                onClick={() => handlePinDigit('0')}
-                className="h-14 rounded-2xl bg-stone-950/70 hover:bg-stone-800 border border-stone-800 hover:border-amber-600/50 text-white font-mono text-xl font-bold transition-all active:scale-95 flex items-center justify-center cursor-pointer shadow-sm select-none"
-              >
-                0
-              </button>
-
-              {/* Submit Button */}
-              <button
-                type="button"
-                id="btn-pin-submit"
-                onClick={() => handleGuestSubmit()}
-                disabled={isGuestLoading || guestPin.length === 0}
-                className="h-14 rounded-2xl bg-amber-700 hover:bg-amber-600 disabled:opacity-40 disabled:cursor-not-allowed border border-amber-600 text-white transition-all active:scale-95 flex items-center justify-center cursor-pointer shadow-md select-none"
-                title="Unlock as Guest"
-              >
-                {isGuestLoading ? (
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <ArrowRight className="w-5 h-5" />
-                )}
-              </button>
             </div>
           </div>
         )}
 
-        {/* ================= OWNER ACCESS (USERNAME / PASSWORD) ================= */}
-        {accessMode === 'owner' && (
-          <form onSubmit={handleOwnerSubmit} className="space-y-4 animate-in fade-in duration-150">
-            {/* Error Message */}
-            {ownerError && (
-              <div className="p-3 bg-rose-950/60 border border-rose-800 text-rose-300 text-xs rounded-xl flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                <span>{ownerError}</span>
+        {/* Auth Card */}
+        <div className="bg-white border border-stone-200/90 rounded-3xl shadow-xl shadow-stone-900/5 overflow-hidden">
+          {/* Mode Tabs */}
+          <div className="grid grid-cols-3 border-b border-stone-100 bg-stone-50/70 p-1.5 gap-1">
+            <button
+              type="button"
+              onClick={() => switchMode('login')}
+              className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-2xl text-xs font-semibold transition-all cursor-pointer ${
+                mode === 'login'
+                  ? 'bg-white text-stone-900 shadow-sm ring-1 ring-stone-200/80'
+                  : 'text-stone-500 hover:text-stone-800'
+              }`}
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('register')}
+              className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-2xl text-xs font-semibold transition-all cursor-pointer ${
+                mode === 'register'
+                  ? 'bg-white text-stone-900 shadow-sm ring-1 ring-stone-200/80'
+                  : 'text-stone-500 hover:text-stone-800'
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Create Account
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('guest')}
+              className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-2xl text-xs font-semibold transition-all cursor-pointer ${
+                mode === 'guest'
+                  ? 'bg-white text-stone-900 shadow-sm ring-1 ring-stone-200/80'
+                  : 'text-stone-500 hover:text-stone-800'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              Guest
+            </button>
+          </div>
+
+          <div className="p-6 sm:p-7">
+            {error && (
+              <div className="mb-5 flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                <span>{error}</span>
               </div>
             )}
 
-            {/* Username input */}
-            <div>
-              <label
-                htmlFor="input-owner-username"
-                className="block text-xs font-semibold text-stone-300 mb-1.5"
-              >
-                Username
-              </label>
-              <div className="relative">
-                <UserCheck className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-500" />
-                <input
-                  id="input-owner-username"
-                  type="text"
-                  value={ownerUsername}
-                  onChange={(e) => setOwnerUsername(e.target.value)}
-                  placeholder="Username"
-                  required
-                  className="w-full pl-10 pr-4 py-2.5 bg-stone-950 border border-stone-700 rounded-xl text-white placeholder:text-stone-600 text-sm focus:outline-none focus:ring-2 focus:ring-amber-600"
-                />
-              </div>
-            </div>
+            {mode === 'login' && (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+                    Email or Username
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder="you@example.com or username"
+                      autoComplete="username"
+                      required
+                      className="w-full pl-10 pr-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15 focus:border-stone-400 focus:bg-white transition-all"
+                    />
+                  </div>
+                </div>
 
-            {/* Password input */}
-            <div>
-              <label
-                htmlFor="input-owner-password"
-                className="block text-xs font-semibold text-stone-300 mb-1.5"
-              >
-                Password / Secret PIN
-              </label>
-              <div className="relative">
-                <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-500" />
-                <input
-                  id="input-owner-password"
-                  type="password"
-                  value={ownerPassword}
-                  onChange={(e) => setOwnerPassword(e.target.value)}
-                  placeholder="Enter your password"
-                  autoFocus
-                  required
-                  className="w-full pl-10 pr-4 py-2.5 bg-stone-950 border border-stone-700 rounded-xl text-white placeholder:text-stone-600 text-sm focus:outline-none focus:ring-2 focus:ring-amber-600"
-                />
-              </div>
-            </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      autoComplete="current-password"
+                      required
+                      className="w-full pl-10 pr-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15 focus:border-stone-400 focus:bg-white transition-all"
+                    />
+                  </div>
+                </div>
 
-            {/* Remember Me */}
-            <div className="flex items-center justify-between text-xs text-stone-400 pt-1">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={ownerRememberMe}
-                  onChange={(e) => setOwnerRememberMe(e.target.checked)}
-                  className="w-4 h-4 rounded-sm border-stone-700 bg-stone-950 text-amber-600 focus:ring-0 focus:ring-offset-0"
-                />
-                <span>Keep owner session active</span>
-              </label>
-            </div>
+                <label className="flex items-center gap-2 text-xs text-stone-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                  />
+                  Keep me signed in for 30 days
+                </label>
 
-            {/* Submit Button */}
-            <button
-              type="submit"
-              id="btn-owner-login-submit"
-              disabled={isOwnerLoading || !ownerPassword.trim()}
-              className="w-full py-3.5 px-4 bg-amber-700 hover:bg-amber-600 text-white font-bold rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer active:scale-98"
-            >
-              <span>{isOwnerLoading ? 'Verifying credentials...' : 'Sign In as Owner'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
-        )}
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 px-4 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  {loading ? 'Signing in...' : 'Sign In'}
+                  {!loading && <ArrowRight className="w-4 h-4" />}
+                </button>
+              </form>
+            )}
+
+            {mode === 'register' && (
+              <form onSubmit={handleRegister} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Display Name
+                  </label>
+                  <div className="relative">
+                    <Sparkles className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="e.g. Dima or Masha"
+                      required
+                      maxLength={64}
+                      className="w-full pl-10 pr-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15 focus:border-stone-400 focus:bg-white transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Username
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="lowercase handle"
+                      autoComplete="username"
+                      required
+                      minLength={2}
+                      maxLength={32}
+                      className="w-full pl-10 pr-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15 focus:border-stone-400 focus:bg-white transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Email
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      autoComplete="email"
+                      required
+                      className="w-full pl-10 pr-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15 focus:border-stone-400 focus:bg-white transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="password"
+                      value={registerPassword}
+                      onChange={(e) => setRegisterPassword(e.target.value)}
+                      placeholder="At least 6 characters"
+                      autoComplete="new-password"
+                      required
+                      minLength={6}
+                      className="w-full pl-10 pr-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15 focus:border-stone-400 focus:bg-white transition-all"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 px-4 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer mt-1"
+                >
+                  {loading ? 'Creating account...' : 'Create Account'}
+                  {!loading && <ArrowRight className="w-4 h-4" />}
+                </button>
+              </form>
+            )}
+
+            {mode === 'guest' && (
+              <form onSubmit={handleGuestLogin} className="space-y-4">
+                <div className="p-3 rounded-xl bg-sky-50 border border-sky-100 text-xs text-sky-900 flex items-start gap-2.5">
+                  <Eye className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
+                  <p>
+                    Guest accounts provide <strong>read-only</strong> browsing of the specific collections shared with you.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+                    Guest Username
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={guestUsername}
+                      onChange={(e) => setGuestUsername(e.target.value)}
+                      placeholder="e.g. friend_alex"
+                      autoComplete="username"
+                      required
+                      className="w-full pl-10 pr-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15 focus:border-stone-400 focus:bg-white transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+                    Guest Password / PIN
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="password"
+                      value={guestPassword}
+                      onChange={(e) => setGuestPassword(e.target.value)}
+                      placeholder="Enter guest password or PIN"
+                      autoComplete="current-password"
+                      required
+                      className="w-full pl-10 pr-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15 focus:border-stone-400 focus:bg-white transition-all"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 px-4 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  {loading ? 'Signing in...' : 'Browse as Guest'}
+                  {!loading && <ArrowRight className="w-4 h-4" />}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

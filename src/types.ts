@@ -1,67 +1,166 @@
-export interface Book {
+import type { FieldType, StatusColor } from './lib/fieldCatalog';
+
+export type { FieldType, StatusColor };
+
+export interface AuthPrincipal {
+  type: 'user' | 'guest';
   id: string;
-  title: string;
-  author: string;
-  language: string; // Defaults to "Russian" if empty
-  genre: string;
-  coverUrl?: string;
-  externalCoverUrl?: string | null;
-  localCoverPath?: string | null;
-  localizationFailed?: boolean;
-  description?: string;
-  dimaStatus?: ReadingStatus;
-  mashaStatus?: ReadingStatus;
-  dimaDateFinished?: string;
-  mashaDateFinished?: string;
-  isbn?: string;
-  notes?: string;
-  createdAt: string;
-  updatedAt: string;
+  email?: string;
+  username: string;
+  displayName: string;
+  familyId?: string | null;
 }
 
-export type ReadingStatus = 'Not Read' | 'Reading Now' | 'Finished';
-
-export type UserProfile = 'all' | 'dima' | 'masha';
-
-export type GroupByOption = 'none' | 'language' | 'genre' | 'author';
-export type SortByOption = 'author_asc' | 'author_desc' | 'title_asc' | 'title_desc' | 'recent';
-export type ViewMode = 'grid' | 'list';
-
-export interface AuthUser {
+export interface BasicFamily {
   id: string;
   name: string;
-  role: 'admin' | 'member' | 'guest';
 }
 
-export interface Vinyl {
+export interface FamilyMember {
   id: string;
-  artist: string;
-  title: string;
-  price?: number | null;
-  coverUrl?: string;
-  externalCoverUrl?: string | null;
-  localCoverPath?: string | null;
-  localizationFailed?: boolean;
-  dateAdded: string; // ISO date string
+  username: string;
+  displayName: string;
+  joinedAt: string;
+}
+
+export interface FamilyInvite {
+  id: string;
+  code: string;
+  createdBy: string;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface Family {
+  id: string;
+  name: string;
+  createdBy: string;
+  createdAt: string;
+  members: FamilyMember[];
+  invites: FamilyInvite[];
+}
+
+export interface CollectionField {
+  id?: string;
+  fieldKey: string;
+  catalogKey?: string | null;
+  label: string;
+  fieldType: FieldType;
+  options: string[];
+  isRequired: boolean;
+  hiddenFromGuests: boolean;
+  showOnCard: boolean;
+  isFilterable: boolean;
+  sortOrder: number;
+}
+
+export interface StatusLabel {
+  id?: string;
+  label: string;
+  color: StatusColor;
+  isDefault: boolean;
+  tracksCompletionDate: boolean;
+  sortOrder: number;
+}
+
+export interface TrackedMember {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
+export interface CollectionSummary {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  accentColor: string;
+  ownerUserId: string;
+  ownerDisplayName: string;
+  familyId: string | null;
+  familyName: string | null;
+  statusTrackingEnabled: boolean;
+  statusTrackerName: string;
+  itemCount: number;
+  fieldCount: number;
+  canEdit: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-export type VinylSortOption = 'artist_asc' | 'artist_desc' | 'title_asc' | 'price_desc' | 'price_asc' | 'recent';
-
-export interface Game {
+export interface CollectionDetail {
   id: string;
-  title: string;
-  minPlayers: number;
-  maxPlayers: number;
-  playingTime: number; // in minutes (average session)
-  coverUrl?: string;
-  externalCoverUrl?: string | null;
-  localCoverPath?: string | null;
-  localizationFailed?: boolean;
-  description?: string;
+  name: string;
+  description: string;
+  icon: string;
+  accentColor: string;
+  ownerUserId: string;
+  ownerDisplayName: string;
+  familyId: string | null;
+  familyName: string | null;
+  statusTrackingEnabled: boolean;
+  statusTrackerName: string;
+  itemCount: number;
+  fields: CollectionField[];
+  statusLabels: StatusLabel[];
+  trackedMembers: TrackedMember[];
+  canEdit: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-export type GameSortOption = 'title_asc' | 'title_desc' | 'time_asc' | 'time_desc' | 'players_asc' | 'players_desc' | 'recent';
+export interface MemberStatusEntry {
+  userId: string;
+  username: string;
+  displayName: string;
+  statusLabelId: string | null;
+  statusLabel: string | null;
+  statusColor: StatusColor;
+  tracksCompletionDate: boolean;
+  completedAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface CollectionItem {
+  id: string;
+  collectionId: string;
+  data: Record<string, unknown>;
+  memberStatuses: MemberStatusEntry[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CurrencyFieldSummary {
+  fieldKey: string;
+  label: string;
+  total: number;
+  average: number;
+  count: number;
+}
+
+export interface ItemsResponse {
+  items: CollectionItem[];
+  total: number;
+  totalUnfiltered: number;
+  page: number;
+  pageSize: number;
+  facets: Record<string, string[]>;
+  summary: {
+    totalItems: number;
+    currencyFields: CurrencyFieldSummary[];
+  };
+}
+
+export interface GuestAccount {
+  id: string;
+  username: string;
+  displayName: string;
+  ownerUserId: string;
+  familyId: string | null;
+  familyName: string | null;
+  isActive: boolean;
+  collectionIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}

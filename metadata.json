@@ -1,6 +1,5 @@
 {
-  "name": "Home Library",
-  "description": "Mobile-first shared library management app for personal book collection with reading status tracking and barcode scanning.",
-  "requestFramePermissions": ["camera"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "name": "Home Collection",
+  "description": "Customizable multi-family collections platform backed by PostgreSQL with flexible fields, per-member status trackers, and read-only guest access.",
+  "requestFramePermissions": ["camera"]
 }
