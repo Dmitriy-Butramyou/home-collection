@@ -17,9 +17,10 @@ import type { AdminUserRecord, ApprovalStatus } from '../types';
 
 interface AdminUsersModalProps {
   currentUserId: string;
-  onClose: () => void;
+  onClose?: () => void;
   onPendingCountChanged: (nextPendingCount: number) => void;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
+  embedded?: boolean;
 }
 
 type StatusFilter = 'pending' | 'approved' | 'rejected' | 'all';
@@ -29,6 +30,7 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({
   onClose,
   onPendingCountChanged,
   onNotify,
+  embedded = false,
 }) => {
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
   const [counts, setCounts] = useState({ total: 0, pending: 0, approved: 0, rejected: 0 });
@@ -159,78 +161,52 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({
   const visibleUsers =
     filter === 'all' ? users : users.filter((u) => u.approvalStatus === filter);
 
-  return (
-    <div
-      className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
-      onClick={onClose}
-    >
+  const body = (
+    <div className={embedded ? 'space-y-4' : 'flex-1 flex flex-col overflow-hidden'}>
+      {/* Filter Tabs */}
       <div
-        className="bg-white border border-stone-200 rounded-3xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden my-auto"
-        onClick={(e) => e.stopPropagation()}
+        className={
+          embedded
+            ? 'flex flex-wrap gap-1.5'
+            : 'px-6 pt-4 pb-2 flex flex-wrap gap-1.5 border-b border-stone-100 bg-stone-50/50'
+        }
       >
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
-              <UserCheck className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="font-editorial text-2xl font-semibold text-stone-900">
-                User Approvals &amp; Admin
-              </h2>
-              <p className="text-xs text-stone-500">
-                Approve new registrations, manage administrator access, or reset user passwords.
-              </p>
-            </div>
-          </div>
+        {(
+          [
+            { id: 'pending', label: 'Pending', count: counts.pending },
+            { id: 'approved', label: 'Approved', count: counts.approved },
+            { id: 'rejected', label: 'Rejected', count: counts.rejected },
+            { id: 'all', label: 'All Users', count: counts.total },
+          ] as const
+        ).map((tab) => (
           <button
+            key={tab.id}
             type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl text-stone-400 hover:text-stone-900 hover:bg-stone-100 cursor-pointer"
-            aria-label="Close"
+            onClick={() => setFilter(tab.id)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+              filter === tab.id
+                ? 'bg-stone-900 text-white shadow-xs'
+                : 'bg-white border border-stone-200 text-stone-600 hover:text-stone-900'
+            }`}
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Filter Tabs */}
-        <div className="px-6 pt-4 pb-2 flex flex-wrap gap-1.5 border-b border-stone-100 bg-stone-50/50">
-          {(
-            [
-              { id: 'pending', label: 'Pending', count: counts.pending },
-              { id: 'approved', label: 'Approved', count: counts.approved },
-              { id: 'rejected', label: 'Rejected', count: counts.rejected },
-              { id: 'all', label: 'All Users', count: counts.total },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+            <span>{tab.label}</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                 filter === tab.id
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'bg-white border border-stone-200 text-stone-600 hover:text-stone-900'
+                  ? 'bg-white/20 text-white'
+                  : tab.id === 'pending' && tab.count > 0
+                    ? 'bg-amber-100 text-amber-900'
+                    : 'bg-stone-100 text-stone-600'
               }`}
             >
-              <span>{tab.label}</span>
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                  filter === tab.id
-                    ? 'bg-white/20 text-white'
-                    : tab.id === 'pending' && tab.count > 0
-                      ? 'bg-amber-100 text-amber-900'
-                      : 'bg-stone-100 text-stone-600'
-                }`}
-              >
-                {tab.count}
-              </span>
-            </button>
-          ))}
-        </div>
+              {tab.count}
+            </span>
+          </button>
+        ))}
+      </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+      {/* Body */}
+      <div className={embedded ? 'space-y-4' : 'flex-1 overflow-y-auto p-6 space-y-4'}>
           {error && (
             <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
@@ -426,6 +402,49 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({
             </div>
           )}
         </div>
+    </div>
+  );
+
+  if (embedded) {
+    return body;
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white border border-stone-200 rounded-3xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden my-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
+              <UserCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-editorial text-2xl font-semibold text-stone-900">
+                User Approvals &amp; Admin
+              </h2>
+              <p className="text-xs text-stone-500">
+                Approve new registrations, manage administrator access, or reset user passwords.
+              </p>
+            </div>
+          </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-xl text-stone-400 hover:text-stone-900 hover:bg-stone-100 cursor-pointer"
+              aria-label="Close"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+        {body}
       </div>
     </div>
   );

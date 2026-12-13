@@ -2,6 +2,7 @@ import type { Express, Request, Response } from 'express';
 import { query, withTransaction } from '../lib/db';
 import { hashPassword, isUuid } from '../lib/security';
 import {
+  deleteUserAccountWithData,
   requireAdmin,
   type ApprovalStatus,
   type UserPrincipal,
@@ -301,44 +302,19 @@ export function registerAdminRoutes(app: Express): void {
         return;
       }
 
-      const deleted = await withTransaction(async (client) => {
-        const existingRes = await client.query<{
-          id: string;
-          is_admin: boolean;
-          approval_status: ApprovalStatus;
-        }>('SELECT id, is_admin, approval_status FROM users WHERE id = $1 FOR UPDATE', [targetId]);
-        const existing = existingRes.rows[0];
-        if (!existing) return false;
-
-        if (existing.is_admin && existing.approval_status === 'approved') {
-          const adminCountRes = await client.query<{ count: number }>(
-            `SELECT COUNT(*)::int AS count FROM users WHERE is_admin = TRUE AND approval_status = 'approved'`
-          );
-          if ((adminCountRes.rows[0]?.count ?? 0) <= 1) {
-            throw new Error('LAST_ADMIN');
-          }
-        }
-
-        await client.query('DELETE FROM users WHERE id = $1', [targetId]);
-        return true;
+      const result = await deleteUserAccountWithData(targetId, {
+        allowLastAdminIfSoleUser: false,
       });
 
-      if (!deleted) {
+      if (!result.deleted) {
         res.status(404).json({ error: 'User not found.' });
         return;
       }
 
-      res.json({ ok: true });
+      res.json({ ok: true, deletedCollections: result.deletedCollectionCount });
     } catch (err: unknown) {
       if (err instanceof Error && err.message === 'LAST_ADMIN') {
         res.status(400).json({ error: 'Cannot delete the last approved administrator.' });
-        return;
-      }
-      const pgErr = err as { code?: string };
-      if (pgErr?.code === '23503') {
-        res.status(409).json({
-          error: 'This user still owns shared families or items. Reject/disable their access instead of deleting.',
-        });
         return;
       }
       console.error('[Admin] DELETE /users error:', err);
