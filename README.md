@@ -73,3 +73,12 @@ With PostgreSQL running and `dist/server.cjs` built (`npm run build`), run the f
 TEST_DATABASE_URL=postgres://collection:collection@localhost:5432/home_collection_test \
   node --test 'tests/integration/api.integration.mjs'
 ```
+
+## Server Updates (`systemd` + Caddy)
+
+On a production host managed by `systemd`, run the reusable update script from the repository root to pull `main`, install dependencies, rebuild, apply pending PostgreSQL migrations, restart the service, and verify `/api/health`:
+
+```bash
+./deploy/update.sh
+```
+
