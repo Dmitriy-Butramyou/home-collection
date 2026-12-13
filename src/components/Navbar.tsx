@@ -9,11 +9,12 @@ import {
   UserPlus,
 } from 'lucide-react';
 import type { AuthPrincipal } from '../types';
-import type { SettingsTab } from './SettingsModal';
+import { SETTINGS_TAB_META, type SettingsTab } from './SettingsPage';
 
 interface NavbarProps {
   principal: AuthPrincipal;
   activeCollectionName?: string | null;
+  activeSettingsTab?: SettingsTab | null;
   pendingUsersCount?: number;
   onGoHome: () => void;
   onOpenSettings?: (tab?: SettingsTab) => void;
@@ -24,6 +25,7 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   principal,
   activeCollectionName,
+  activeSettingsTab = null,
   pendingUsersCount = 0,
   onGoHome,
   onOpenSettings,
@@ -33,12 +35,17 @@ export const Navbar: React.FC<NavbarProps> = ({
   const isReadOnlyGuest = principal.type === 'guest';
   const isLocalGuest = principal.type === 'local_guest';
   const isUser = principal.type === 'user';
+  const isOnSettings = Boolean(activeSettingsTab);
 
   return (
     <header className="sticky top-0 z-30 bg-[#FAF9F6]/90 backdrop-blur-md border-b border-stone-200/80">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div
+        className={`${
+          isOnSettings ? 'w-full' : 'max-w-7xl mx-auto'
+        } px-4 sm:px-6 h-16 flex items-center justify-between gap-3`}
+      >
         {/* Left: Brand & Breadcrumb */}
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={onGoHome}
@@ -52,13 +59,40 @@ export const Navbar: React.FC<NavbarProps> = ({
             </span>
           </button>
 
-          {activeCollectionName && (
-            <div className="flex items-center gap-1.5 min-w-0 text-sm text-stone-500">
-              <ChevronRight className="w-4 h-4 shrink-0 text-stone-400" />
-              <span className="font-semibold text-stone-900 truncate max-w-[180px] sm:max-w-[280px]">
-                {activeCollectionName}
+          {activeSettingsTab ? (
+            <nav
+              aria-label="Breadcrumb"
+              className="flex items-center gap-1.5 min-w-0 text-xs sm:text-sm text-stone-400"
+            >
+              <button
+                type="button"
+                onClick={onGoHome}
+                className="hover:text-stone-900 transition-colors cursor-pointer shrink-0"
+              >
+                Home
+              </button>
+              <span className="text-stone-300 shrink-0">/</span>
+              <button
+                type="button"
+                onClick={() => onOpenSettings?.('account')}
+                className="hover:text-stone-900 transition-colors cursor-pointer shrink-0 hidden sm:inline"
+              >
+                Settings
+              </button>
+              <span className="text-stone-300 shrink-0 hidden sm:inline">/</span>
+              <span className="font-semibold text-stone-900 truncate">
+                {SETTINGS_TAB_META[activeSettingsTab].title}
               </span>
-            </div>
+            </nav>
+          ) : (
+            activeCollectionName && (
+              <div className="flex items-center gap-1.5 min-w-0 text-sm text-stone-500">
+                <ChevronRight className="w-4 h-4 shrink-0 text-stone-400" />
+                <span className="font-semibold text-stone-900 truncate max-w-[180px] sm:max-w-[280px]">
+                  {activeCollectionName}
+                </span>
+              </div>
+            )
           )}
         </div>
 
@@ -67,10 +101,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           {isUser && (
             <button
               type="button"
-              onClick={() => onOpenSettings?.('account')}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 hover:border-stone-300 text-xs font-medium text-stone-800 shadow-2xs transition-colors cursor-pointer"
-              title="Open Account & App Settings"
-              aria-label="Open Settings"
+              onClick={() => (isOnSettings ? onGoHome() : onOpenSettings?.('account'))}
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium shadow-2xs transition-colors cursor-pointer ${
+                isOnSettings
+                  ? 'border-stone-300 bg-stone-100 text-stone-900'
+                  : 'border-stone-200 bg-white hover:bg-stone-50 hover:border-stone-300 text-stone-800'
+              }`}
+              title={isOnSettings ? 'Back to Collections' : 'Open Settings'}
+              aria-label={isOnSettings ? 'Back to Collections' : 'Open Settings'}
             >
               <span className="w-5 h-5 rounded-full bg-stone-900 text-white text-[10px] font-bold flex items-center justify-center uppercase shrink-0">
                 {principal.displayName.slice(0, 1)}
@@ -86,7 +124,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {pendingUsersCount}
                 </span>
               )}
-              <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-stone-400 shrink-0 transition-transform ${
+                  isOnSettings ? 'rotate-180' : ''
+                }`}
+              />
             </button>
           )}
 
