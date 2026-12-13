@@ -7,7 +7,9 @@ import {
   enforceGuestReadOnly,
   registerAuthRoutes,
   startSessionPruneTimer,
+  syncConfiguredAdmins,
 } from './src/server/auth';
+import { registerAdminRoutes } from './src/server/admin';
 import { registerFamilyRoutes } from './src/server/families';
 import { registerGuestRoutes } from './src/server/guests';
 import { registerCollectionRoutes } from './src/server/collections';
@@ -46,6 +48,7 @@ app.get('/api/health', (_req: Request, res: Response) => {
 
 // Register modular domain routes
 registerAuthRoutes(app);
+registerAdminRoutes(app);
 registerFamilyRoutes(app);
 registerGuestRoutes(app);
 registerCollectionRoutes(app);
@@ -63,6 +66,7 @@ async function startServer(): Promise<void> {
     if (applied.length > 0) {
       console.log(`[DB] Applied migrations: ${applied.join(', ')}`);
     }
+    await syncConfiguredAdmins();
   } catch (err) {
     console.error('[DB] Failed to run migrations on startup:', err);
     process.exit(1);

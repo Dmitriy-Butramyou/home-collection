@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { CheckCircle2, AlertCircle, HardDrive, Loader2, Upload } from 'lucide-react';
 import {
   apiRequest,
   ApiError,
@@ -8,6 +8,16 @@ import {
   setUnauthorizedHandler,
   storeToken,
 } from './lib/api';
+import {
+  getLocalGuestCounts,
+  hasLocalGuestData,
+  isLocalGuestSessionActive,
+  listLocalCollectionSummaries,
+  LOCAL_GUEST_PRINCIPAL,
+  matchesPendingMigration,
+  setLocalGuestSessionActive,
+} from './lib/localGuestStore';
+import { migrateLocalGuestDataToAccount } from './lib/localGuestMigration';
 import type {
   AuthPrincipal,
   BasicFamily,
@@ -21,6 +31,7 @@ import { CollectionWorkspace } from './components/CollectionWorkspace';
 import { CollectionBuilderModal } from './components/CollectionBuilderModal';
 import { FamilyModal } from './components/FamilyModal';
 import { GuestAccessModal } from './components/GuestAccessModal';
+import { AdminUsersModal } from './components/AdminUsersModal';
 
 interface ToastState {
   id: number;
@@ -56,9 +67,17 @@ export default function App() {
   const [families, setFamilies] = useState<BasicFamily[]>([]);
   const [collections, setCollections] = useState<CollectionSummary[]>([]);
   const [loadingCollections, setLoadingCollections] = useState(false);
+  const [pendingUsersCount, setPendingUsersCount] = useState(0);
 
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
   const [workspaceRefreshTick, setWorkspaceRefreshTick] = useState(0);
+  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register' | undefined>(
+    undefined
+  );
+
+  // Optional import banner when an approved user signs in on a browser with untagged local guest collections
+  const [offerLocalImport, setOfferLocalImport] = useState(false);
+  const [migratingLocal, setMigratingLocal] = useState(false);
 
   // Modals
   const [builderTarget, setBuilderTarget] = useState<CollectionDetail | null | undefined>(
@@ -66,6 +85,7 @@ export default function App() {
   ); // undefined = closed, null = create, CollectionDetail = edit
   const [showFamilyModal, setShowFamilyModal] = useState(false);
   const [showGuestModal, setShowGuestModal] = useState(false);
+  const [showAdminModal, setShowAdminModal] = useState(false);
 
   // Deep-link invite code
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(() =>
@@ -80,18 +100,22 @@ export default function App() {
     setToast({ id, message, tone });
     setTimeout(() => {
       setToast((prev) => (prev && prev.id === id ? null : prev));
-    }, 3800);
+    }, 4200);
   }, []);
 
   const handleForcedLogout = useCallback(() => {
     clearStoredToken();
+    setLocalGuestSessionActive(false);
     setPrincipal(null);
     setFamilies([]);
     setCollections([]);
+    setPendingUsersCount(0);
     setActiveCollectionId(null);
     setBuilderTarget(undefined);
     setShowFamilyModal(false);
     setShowGuestModal(false);
+    setShowAdminModal(false);
+    setOfferLocalImport(false);
   }, []);
 
   useEffect(() => {
@@ -100,14 +124,27 @@ export default function App() {
   }, [handleForcedLogout]);
 
   const refreshProfileAndCollections = useCallback(async () => {
+    if (isLocalGuestSessionActive()) {
+      setPrincipal(LOCAL_GUEST_PRINCIPAL);
+      setFamilies([]);
+      setPendingUsersCount(0);
+      setCollections(listLocalCollectionSummaries());
+      return;
+    }
+
     setLoadingCollections(true);
     try {
       const [meRes, colRes] = await Promise.all([
-        apiRequest<{ principal: AuthPrincipal; families: BasicFamily[] }>('/api/auth/me'),
+        apiRequest<{
+          principal: AuthPrincipal;
+          families: BasicFamily[];
+          pendingUsersCount?: number;
+        }>('/api/auth/me'),
         apiRequest<{ collections: CollectionSummary[] }>('/api/collections'),
       ]);
       setPrincipal(meRes.principal);
       setFamilies(meRes.families || []);
+      setPendingUsersCount(meRes.pendingUsersCount ?? 0);
       setCollections(colRes.collections || []);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -117,6 +154,33 @@ export default function App() {
       setLoadingCollections(false);
     }
   }, [handleForcedLogout]);
+
+  const runLocalGuestMigration = useCallback(
+    async (userPrincipal: AuthPrincipal) => {
+      setMigratingLocal(true);
+      try {
+        const result = await migrateLocalGuestDataToAccount(userPrincipal);
+        if (result.migratedCollections > 0) {
+          notify(
+            `Migrated ${result.migratedCollections} ${
+              result.migratedCollections === 1 ? 'collection' : 'collections'
+            } (${result.migratedItems} ${result.migratedItems === 1 ? 'item' : 'items'}) to your account!`
+          );
+          setOfferLocalImport(false);
+          setWorkspaceRefreshTick((t) => t + 1);
+        }
+        if (result.failedCollections > 0) {
+          notify(
+            `${result.failedCollections} local collection(s) could not be migrated and remain saved in this browser.`,
+            'error'
+          );
+        }
+      } finally {
+        setMigratingLocal(false);
+      }
+    },
+    [notify]
+  );
 
   const consumePendingInviteIfPossible = useCallback(
     async (userPrincipal: AuthPrincipal, inviteCode: string | null) => {
@@ -152,32 +216,71 @@ export default function App() {
   useEffect(() => {
     const init = async () => {
       const token = getStoredToken();
-      if (!token) {
-        setBootstrapping(false);
+      if (token) {
+        setLocalGuestSessionActive(false);
+        try {
+          const meRes = await apiRequest<{
+            principal: AuthPrincipal;
+            families: BasicFamily[];
+            pendingUsersCount?: number;
+          }>('/api/auth/me', { skipAuthRedirect: true });
+          setPrincipal(meRes.principal);
+          setFamilies(meRes.families || []);
+          setPendingUsersCount(meRes.pendingUsersCount ?? 0);
+
+          if (meRes.principal.type === 'user' && hasLocalGuestData()) {
+            if (matchesPendingMigration(meRes.principal)) {
+              await runLocalGuestMigration(meRes.principal);
+            } else {
+              setOfferLocalImport(true);
+            }
+          }
+
+          const colRes = await apiRequest<{ collections: CollectionSummary[] }>('/api/collections');
+          setCollections(colRes.collections || []);
+
+          const inviteFromUrl = readInviteCodeFromUrl();
+          if (inviteFromUrl && meRes.principal.type === 'user') {
+            await consumePendingInviteIfPossible(meRes.principal, inviteFromUrl);
+          }
+        } catch {
+          clearStoredToken();
+        } finally {
+          setBootstrapping(false);
+        }
         return;
       }
-      try {
-        const meRes = await apiRequest<{ principal: AuthPrincipal; families: BasicFamily[] }>(
-          '/api/auth/me',
-          { skipAuthRedirect: true }
-        );
-        setPrincipal(meRes.principal);
-        setFamilies(meRes.families || []);
-        const colRes = await apiRequest<{ collections: CollectionSummary[] }>('/api/collections');
-        setCollections(colRes.collections || []);
 
-        const inviteFromUrl = readInviteCodeFromUrl();
-        if (inviteFromUrl && meRes.principal.type === 'user') {
-          await consumePendingInviteIfPossible(meRes.principal, inviteFromUrl);
-        }
-      } catch {
-        clearStoredToken();
-      } finally {
-        setBootstrapping(false);
+      if (isLocalGuestSessionActive()) {
+        setPrincipal(LOCAL_GUEST_PRINCIPAL);
+        setFamilies([]);
+        setCollections(listLocalCollectionSummaries());
       }
+      setBootstrapping(false);
     };
     init();
-  }, [consumePendingInviteIfPossible]);
+  }, [consumePendingInviteIfPossible, runLocalGuestMigration]);
+
+  const handleEnterLocalGuest = () => {
+    clearStoredToken();
+    setLocalGuestSessionActive(true);
+    setAuthInitialMode(undefined);
+    setPrincipal(LOCAL_GUEST_PRINCIPAL);
+    setFamilies([]);
+    setPendingUsersCount(0);
+    setActiveCollectionId(null);
+    setCollections(listLocalCollectionSummaries());
+  };
+
+  const handleExitLocalGuest = (targetMode: 'login' | 'register' = 'login') => {
+    setLocalGuestSessionActive(false);
+    setPrincipal(null);
+    setFamilies([]);
+    setCollections([]);
+    setActiveCollectionId(null);
+    setBuilderTarget(undefined);
+    setAuthInitialMode(targetMode);
+  };
 
   const handleAuthSuccess = async (
     token: string,
@@ -185,9 +288,19 @@ export default function App() {
     nextFamilies: BasicFamily[],
     rememberMe: boolean
   ) => {
+    setLocalGuestSessionActive(false);
     storeToken(token, rememberMe);
+    setAuthInitialMode(undefined);
     setPrincipal(nextPrincipal);
     setFamilies(nextFamilies);
+
+    if (nextPrincipal.type === 'user' && hasLocalGuestData()) {
+      if (matchesPendingMigration(nextPrincipal)) {
+        await runLocalGuestMigration(nextPrincipal);
+      } else {
+        setOfferLocalImport(true);
+      }
+    }
 
     if (pendingInviteCode && nextPrincipal.type === 'user') {
       await consumePendingInviteIfPossible(nextPrincipal, pendingInviteCode);
@@ -197,6 +310,10 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    if (principal?.type === 'local_guest') {
+      handleExitLocalGuest('login');
+      return;
+    }
     try {
       await apiRequest('/api/auth/logout', { method: 'POST', skipAuthRedirect: true });
     } catch {
@@ -218,7 +335,9 @@ export default function App() {
     return (
       <AuthGate
         pendingInviteCode={pendingInviteCode}
+        initialRightMode={authInitialMode}
         onAuthSuccess={handleAuthSuccess}
+        onEnterLocalGuest={handleEnterLocalGuest}
       />
     );
   }
@@ -226,6 +345,7 @@ export default function App() {
   const activeCollectionSummary = activeCollectionId
     ? collections.find((c) => c.id === activeCollectionId) || null
     : null;
+  const localGuestCounts = offerLocalImport ? getLocalGuestCounts() : { collections: 0, items: 0 };
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-stone-900">
@@ -233,14 +353,63 @@ export default function App() {
         principal={principal}
         activeCollectionName={activeCollectionSummary?.name ?? null}
         familyCount={families.length}
+        pendingUsersCount={pendingUsersCount}
         onGoHome={() => {
           setActiveCollectionId(null);
           refreshProfileAndCollections();
         }}
         onOpenFamilies={() => setShowFamilyModal(true)}
         onOpenGuests={() => setShowGuestModal(true)}
+        onOpenAdmin={() => setShowAdminModal(true)}
+        onPromptSignUp={() => handleExitLocalGuest('register')}
         onLogout={handleLogout}
       />
+
+      {/* Optional Import Banner for untagged local guest collections */}
+      {offerLocalImport && principal.type === 'user' && localGuestCounts.collections > 0 && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5">
+          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <HardDrive className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+              <div className="text-xs text-emerald-950 space-y-0.5">
+                <p className="font-semibold text-sm">
+                  Found {localGuestCounts.collections} local Guest Mode{' '}
+                  {localGuestCounts.collections === 1 ? 'collection' : 'collections'} in this browser
+                </p>
+                <p className="text-emerald-800/90">
+                  Import {localGuestCounts.items} local {localGuestCounts.items === 1 ? 'item' : 'items'} into your account, or dismiss to leave them in browser storage.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={migratingLocal}
+                onClick={async () => {
+                  await runLocalGuestMigration(principal);
+                  await refreshProfileAndCollections();
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+              >
+                {migratingLocal ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                {migratingLocal ? 'Importing...' : 'Import to Account'}
+              </button>
+              <button
+                type="button"
+                disabled={migratingLocal}
+                onClick={() => setOfferLocalImport(false)}
+                className="px-3 py-2 rounded-xl bg-white border border-emerald-200 hover:bg-emerald-100/60 text-emerald-900 text-xs font-semibold cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {activeCollectionId ? (
         <CollectionWorkspace
@@ -261,36 +430,38 @@ export default function App() {
           onSelectCollection={(id) => setActiveCollectionId(id)}
           onCreateCollection={() => setBuilderTarget(null)}
           onOpenFamilies={() => setShowFamilyModal(true)}
+          onPromptSignUp={() => handleExitLocalGuest('register')}
         />
       )}
 
-      {/* Create / Edit Collection Structure Modal */}
-      {builderTarget !== undefined && principal.type === 'user' && (
-        <CollectionBuilderModal
-          existingCollection={builderTarget}
-          families={families}
-          onClose={() => setBuilderTarget(undefined)}
-          onSaved={(savedCol, isNew) => {
-            setBuilderTarget(undefined);
-            refreshProfileAndCollections();
-            setWorkspaceRefreshTick((t) => t + 1);
-            if (isNew) {
-              setActiveCollectionId(savedCol.id);
-              notify(`Created "${savedCol.name}"!`);
-            } else {
-              notify(`Updated "${savedCol.name}".`);
-            }
-          }}
-          onDeleted={(deletedId) => {
-            setBuilderTarget(undefined);
-            if (activeCollectionId === deletedId) {
-              setActiveCollectionId(null);
-            }
-            refreshProfileAndCollections();
-            notify('Collection deleted.');
-          }}
-        />
-      )}
+      {/* Create / Edit Collection Structure Modal (Users & Local Guests) */}
+      {builderTarget !== undefined &&
+        (principal.type === 'user' || principal.type === 'local_guest') && (
+          <CollectionBuilderModal
+            existingCollection={builderTarget}
+            families={principal.type === 'user' ? families : []}
+            onClose={() => setBuilderTarget(undefined)}
+            onSaved={(savedCol, isNew) => {
+              setBuilderTarget(undefined);
+              refreshProfileAndCollections();
+              setWorkspaceRefreshTick((t) => t + 1);
+              if (isNew) {
+                setActiveCollectionId(savedCol.id);
+                notify(`Created "${savedCol.name}"!`);
+              } else {
+                notify(`Updated "${savedCol.name}".`);
+              }
+            }}
+            onDeleted={(deletedId) => {
+              setBuilderTarget(undefined);
+              if (activeCollectionId === deletedId) {
+                setActiveCollectionId(null);
+              }
+              refreshProfileAndCollections();
+              notify('Collection deleted.');
+            }}
+          />
+        )}
 
       {/* Family & Invites Modal */}
       {showFamilyModal && principal.type === 'user' && (
@@ -310,6 +481,16 @@ export default function App() {
           collections={collections}
           families={families}
           onClose={() => setShowGuestModal(false)}
+          onNotify={notify}
+        />
+      )}
+
+      {/* Admin Users & Approval Modal */}
+      {showAdminModal && principal.type === 'user' && principal.isAdmin && (
+        <AdminUsersModal
+          currentUserId={principal.id}
+          onClose={() => setShowAdminModal(false)}
+          onPendingCountChanged={setPendingUsersCount}
           onNotify={notify}
         />
       )}

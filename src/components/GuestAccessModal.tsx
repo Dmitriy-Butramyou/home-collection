@@ -176,7 +176,7 @@ export const GuestAccessModal: React.FC<GuestAccessModalProps> = ({
                 Read-Only Guest Access
               </h2>
               <p className="text-xs text-stone-500">
-                Create named Guest logins scoped to exact collections. Guests are strictly GET-only and never see hidden fields or member statuses.
+                Create named Guest logins scoped to exact collections. Guests enter their username and password on the Sign In screen and only receive read-only access without hidden fields or member statuses.
               </p>
             </div>
           </div>

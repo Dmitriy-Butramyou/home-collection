@@ -3,10 +3,12 @@ import {
   CheckCircle2,
   Eye,
   FolderPlus,
+  HardDrive,
   Layers,
   Lock,
   Plus,
   SlidersHorizontal,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { getAccentStyle, renderCollectionIcon } from '../lib/collectionUi';
@@ -19,6 +21,7 @@ interface CollectionsHomeProps {
   onSelectCollection: (id: string) => void;
   onCreateCollection: () => void;
   onOpenFamilies: () => void;
+  onPromptSignUp?: () => void;
 }
 
 const CollectionTile: React.FC<{
@@ -97,39 +100,75 @@ export const CollectionsHome: React.FC<CollectionsHomeProps> = ({
   onSelectCollection,
   onCreateCollection,
   onOpenFamilies,
+  onPromptSignUp,
 }) => {
-  const isGuest = principal.type === 'guest';
+  const isReadOnlyGuest = principal.type === 'guest';
+  const isLocalGuest = principal.type === 'local_guest';
+  const isUser = principal.type === 'user';
   const familyCollections = collections.filter((c) => Boolean(c.familyId));
   const personalCollections = collections.filter((c) => !c.familyId);
 
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+      {/* Local Guest Banner */}
+      {isLocalGuest && (
+        <div className="bg-amber-50/90 border border-amber-200/90 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <HardDrive className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-950 space-y-0.5">
+              <p className="font-semibold text-sm">Guest Mode — Stored Only in This Browser</p>
+              <p className="text-amber-800/90">
+                Nothing is saved to the server. Create an account anytime to automatically migrate these collections to the database.
+              </p>
+            </div>
+          </div>
+          {onPromptSignUp && (
+            <button
+              type="button"
+              onClick={onPromptSignUp}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold shrink-0 transition-colors cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Create Account &amp; Sync
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Hero Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-amber-800/80 mb-1">
-            {isGuest ? 'Guest Library View' : `Welcome back, ${principal.displayName}`}
+            {isReadOnlyGuest
+              ? 'Guest Library View'
+              : isLocalGuest
+                ? 'Local Browser Workspace'
+                : `Welcome back, ${principal.displayName}`}
           </p>
           <h1 className="font-editorial text-4xl sm:text-5xl font-semibold text-stone-900 tracking-tight">
-            {isGuest ? 'Shared With You' : 'Your Collections'}
+            {isReadOnlyGuest ? 'Shared With You' : 'Your Collections'}
           </h1>
           <p className="text-sm text-stone-500 mt-1.5 max-w-xl">
-            {isGuest
+            {isReadOnlyGuest
               ? 'Browse the collections granted to your guest account. Private fields and member statuses are hidden.'
-              : 'Organize books, vinyl records, board games, or anything else—individually or shared across your family.'}
+              : isLocalGuest
+                ? 'Try building custom collections for books, vinyl records, board games, or anything else—stored privately in your browser.'
+                : 'Organize books, vinyl records, board games, or anything else—individually or shared across your family.'}
           </p>
         </div>
 
-        {!isGuest && (
+        {!isReadOnlyGuest && (
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenFamilies}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-stone-200 hover:border-stone-300 text-stone-800 text-sm font-semibold transition-colors cursor-pointer"
-            >
-              <Users className="w-4 h-4 text-amber-700" />
-              Family &amp; Invites
-            </button>
+            {isUser && (
+              <button
+                type="button"
+                onClick={onOpenFamilies}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-stone-200 hover:border-stone-300 text-stone-800 text-sm font-semibold transition-colors cursor-pointer"
+              >
+                <Users className="w-4 h-4 text-amber-700" />
+                Family &amp; Invites
+              </button>
+            )}
             <button
               type="button"
               onClick={onCreateCollection}
@@ -158,17 +197,17 @@ export const CollectionsHome: React.FC<CollectionsHomeProps> = ({
       ) : collections.length === 0 ? (
         <div className="bg-white border border-dashed border-stone-300 rounded-3xl p-10 sm:p-14 text-center max-w-2xl mx-auto space-y-4">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center">
-            {isGuest ? <Eye className="w-7 h-7" /> : <FolderPlus className="w-7 h-7" />}
+            {isReadOnlyGuest ? <Eye className="w-7 h-7" /> : <FolderPlus className="w-7 h-7" />}
           </div>
           <h2 className="font-editorial text-3xl font-semibold text-stone-900">
-            {isGuest ? 'No collections shared yet' : 'Create your first collection'}
+            {isReadOnlyGuest ? 'No collections shared yet' : 'Create your first collection'}
           </h2>
           <p className="text-sm text-stone-500 max-w-md mx-auto">
-            {isGuest
+            {isReadOnlyGuest
               ? 'Ask the collection owner to grant your guest account access to one or more collections.'
               : 'Pick from a starter preset like Books, Vinyl Records, or Board Games, or design a completely custom schema from scratch.'}
           </p>
-          {!isGuest && (
+          {!isReadOnlyGuest && (
             <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
@@ -178,18 +217,20 @@ export const CollectionsHome: React.FC<CollectionsHomeProps> = ({
                 <Plus className="w-4 h-4" />
                 New Collection
               </button>
-              <button
-                type="button"
-                onClick={onOpenFamilies}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-sm font-semibold cursor-pointer transition-colors"
-              >
-                <Users className="w-4 h-4" />
-                Join a Family
-              </button>
+              {isUser && (
+                <button
+                  type="button"
+                  onClick={onOpenFamilies}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-sm font-semibold cursor-pointer transition-colors"
+                >
+                  <Users className="w-4 h-4" />
+                  Join a Family
+                </button>
+              )}
             </div>
           )}
         </div>
-      ) : isGuest ? (
+      ) : isReadOnlyGuest ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {collections.map((col) => (
             <CollectionTile

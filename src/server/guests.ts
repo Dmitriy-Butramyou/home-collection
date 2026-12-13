@@ -175,6 +175,17 @@ export function registerGuestRoutes(app: Express): void {
         req.body?.collectionIds
       );
 
+      const existingUser = await query<{ id: string }>(
+        'SELECT id FROM users WHERE LOWER(username) = $1 LIMIT 1',
+        [username]
+      );
+      if (existingUser.rows.length > 0) {
+        res.status(409).json({
+          error: 'That username is already used by a registered account. Please choose another guest username.',
+        });
+        return;
+      }
+
       const passwordHash = hashPassword(password);
       const createdId = await withTransaction(async (client) => {
         const ins = await client.query<{ id: string }>(

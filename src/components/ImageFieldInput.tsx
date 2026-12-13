@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Camera, ImageIcon, Link2, Loader2, Trash2, Upload } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
 import { compressImageFileToDataUrl } from '../lib/imageUpload';
+import { isLocalGuestSessionActive } from '../lib/localGuestStore';
 
 interface ImageFieldInputProps {
   collectionId: string;
@@ -19,6 +20,7 @@ export const ImageFieldInput: React.FC<ImageFieldInputProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const isLocalGuest = isLocalGuestSessionActive();
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -29,8 +31,8 @@ export const ImageFieldInput: React.FC<ImageFieldInputProps> = ({
     setUploading(true);
     try {
       const dataUrl = await compressImageFileToDataUrl(file, {
-        maxDimension: 1000,
-        quality: 0.84,
+        maxDimension: isLocalGuest ? 600 : 1000,
+        quality: isLocalGuest ? 0.75 : 0.84,
       });
       const res = await apiRequest<{ url: string }>(`/api/uploads/${collectionId}`, {
         method: 'POST',
@@ -106,7 +108,7 @@ export const ImageFieldInput: React.FC<ImageFieldInputProps> = ({
 
             <span className="inline-flex items-center gap-1 text-[11px] text-stone-400 self-center">
               <Camera className="w-3 h-3" />
-              Saved as optimized WebP
+              {isLocalGuest ? 'Saved locally in this browser' : 'Saved as optimized WebP'}
             </span>
           </div>
 

@@ -1,5 +1,5 @@
 import type { Express, Request, Response, NextFunction } from 'express';
-import { query } from '../lib/db';
+import { query, withTransaction } from '../lib/db';
 import {
   createRateLimiter,
   generateSessionToken,
@@ -8,12 +8,15 @@ import {
   verifyPasswordWithStatus,
 } from '../lib/security';
 
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
+
 export interface UserPrincipal {
   type: 'user';
   userId: string;
   email: string;
   username: string;
   displayName: string;
+  isAdmin: boolean;
   tokenHash: string;
 }
 
@@ -43,6 +46,7 @@ export interface PublicPrincipal {
   email?: string;
   username: string;
   displayName: string;
+  isAdmin?: boolean;
   familyId?: string | null;
 }
 
@@ -54,6 +58,7 @@ export function toPublicPrincipal(principal: AuthPrincipal): PublicPrincipal {
       email: principal.email,
       username: principal.username,
       displayName: principal.displayName,
+      isAdmin: principal.isAdmin,
     };
   }
   return {
@@ -63,6 +68,38 @@ export function toPublicPrincipal(principal: AuthPrincipal): PublicPrincipal {
     displayName: principal.displayName,
     familyId: principal.familyId,
   };
+}
+
+function getConfiguredAdminIdentifiers(): Set<string> {
+  const raw = process.env.ADMIN_USERS || '';
+  return new Set(
+    raw
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+export function isConfiguredAdmin(email: string, username: string): boolean {
+  const configured = getConfiguredAdminIdentifiers();
+  if (configured.size === 0) return false;
+  return configured.has(email.trim().toLowerCase()) || configured.has(username.trim().toLowerCase());
+}
+
+export async function syncConfiguredAdmins(): Promise<void> {
+  const configured = Array.from(getConfiguredAdminIdentifiers());
+  if (configured.length === 0) return;
+
+  await query(
+    `UPDATE users
+     SET is_admin = TRUE,
+         approval_status = 'approved',
+         approved_at = COALESCE(approved_at, NOW()),
+         updated_at = NOW()
+     WHERE LOWER(email) = ANY($1::text[])
+        OR LOWER(username) = ANY($1::text[])`,
+    [configured]
+  );
 }
 
 const SESSION_STANDARD_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -126,6 +163,8 @@ export async function resolvePrincipalFromToken(rawToken: string): Promise<AuthP
     user_email: string | null;
     user_username: string | null;
     user_display_name: string | null;
+    user_is_admin: boolean | null;
+    user_approval_status: ApprovalStatus | null;
     guest_id: string | null;
     guest_username: string | null;
     guest_display_name: string | null;
@@ -140,6 +179,8 @@ export async function resolvePrincipalFromToken(rawToken: string): Promise<AuthP
        u.email AS user_email,
        u.username AS user_username,
        u.display_name AS user_display_name,
+       u.is_admin AS user_is_admin,
+       u.approval_status AS user_approval_status,
        g.id AS guest_id,
        g.username AS guest_username,
        g.display_name AS guest_display_name,
@@ -156,13 +197,21 @@ export async function resolvePrincipalFromToken(rawToken: string): Promise<AuthP
   const row = res.rows[0];
   if (!row) return null;
 
-  if (row.principal_type === 'user' && row.user_id && row.user_email && row.user_username && row.user_display_name) {
+  if (
+    row.principal_type === 'user' &&
+    row.user_id &&
+    row.user_email &&
+    row.user_username &&
+    row.user_display_name &&
+    row.user_approval_status === 'approved'
+  ) {
     return {
       type: 'user',
       userId: row.user_id,
       email: row.user_email,
       username: row.user_username,
       displayName: row.user_display_name,
+      isAdmin: Boolean(row.user_is_admin),
       tokenHash: row.token_hash,
     };
   }
@@ -234,6 +283,19 @@ export async function requireUser(req: Request, res: Response, next: NextFunctio
   await requireAuth(req, res, () => {
     if (!req.authPrincipal || req.authPrincipal.type !== 'user') {
       res.status(403).json({ error: 'This action requires a registered user account.' });
+      return;
+    }
+    next();
+  });
+}
+
+/**
+ * Requires an authenticated approved administrator account.
+ */
+export async function requireAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await requireUser(req, res, () => {
+    if (!req.authPrincipal || req.authPrincipal.type !== 'user' || !req.authPrincipal.isAdmin) {
+      res.status(403).json({ error: 'Administrator access is required.' });
       return;
     }
     next();
@@ -349,31 +411,67 @@ export function registerAuthRoutes(app: Express): void {
         return;
       }
 
+      const existingGuest = await query<{ id: string }>(
+        'SELECT id FROM guest_accounts WHERE LOWER(username) = $1 LIMIT 1',
+        [rawUsername]
+      );
+      if (existingGuest.rows.length > 0) {
+        res.status(409).json({ error: 'That username is already taken.' });
+        return;
+      }
+
       const passwordHash = hashPassword(password);
 
-      const inserted = await query<{
-        id: string;
-        email: string;
-        username: string;
-        display_name: string;
-      }>(
-        `INSERT INTO users (email, username, display_name, password_hash)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, email, username, display_name`,
-        [rawEmail, rawUsername, rawDisplayName, passwordHash]
-      );
+      const user = await withTransaction(async (client) => {
+        // Serialize first-user check so simultaneous registrations cannot both bootstrap admin
+        await client.query('SELECT pg_advisory_xact_lock(74829103)');
+        const countRes = await client.query<{ count: number }>(
+          'SELECT COUNT(*)::int AS count FROM users'
+        );
+        const isFirstUser = (countRes.rows[0]?.count ?? 0) === 0;
+        const configuredAdmin = isConfiguredAdmin(rawEmail, rawUsername);
+        const isAdmin = isFirstUser || configuredAdmin;
+        const approvalStatus: ApprovalStatus = isAdmin ? 'approved' : 'pending';
 
-      const user = inserted.rows[0];
+        const inserted = await client.query<{
+          id: string;
+          email: string;
+          username: string;
+          display_name: string;
+          is_admin: boolean;
+          approval_status: ApprovalStatus;
+        }>(
+          `INSERT INTO users (email, username, display_name, password_hash, is_admin, approval_status, approved_at)
+           VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 = 'approved' THEN NOW() ELSE NULL END)
+           RETURNING id, email, username, display_name, is_admin, approval_status`,
+          [rawEmail, rawUsername, rawDisplayName, passwordHash, isAdmin, approvalStatus]
+        );
+        return inserted.rows[0];
+      });
+
+      if (user.approval_status !== 'approved') {
+        res.status(201).json({
+          pendingApproval: true,
+          approvalStatus: user.approval_status,
+          message:
+            'Account created! An administrator must approve your account before you can sign in.',
+        });
+        return;
+      }
+
       const token = await createSession('user', user.id, rememberMe);
 
       res.status(201).json({
         token,
+        pendingApproval: false,
+        approvalStatus: 'approved',
         principal: {
           type: 'user',
           id: user.id,
           email: user.email,
           username: user.username,
           displayName: user.display_name,
+          isAdmin: user.is_admin,
         },
         families: [],
       });
@@ -396,7 +494,7 @@ export function registerAuthRoutes(app: Express): void {
     }
   });
 
-  // POST /api/auth/login
+  // POST /api/auth/login (unified login for registered Users and shared read-only Guest accounts)
   app.post('/api/auth/login', async (req: Request, res: Response) => {
     const key = getClientKey(req, 'login');
     const limit = authLimiter.check(key);
@@ -425,52 +523,123 @@ export function registerAuthRoutes(app: Express): void {
         return;
       }
 
-      const found = await query<{
+      const foundUser = await query<{
         id: string;
         email: string;
         username: string;
         display_name: string;
         password_hash: string;
+        is_admin: boolean;
+        approval_status: ApprovalStatus;
       }>(
-        `SELECT id, email, username, display_name, password_hash
+        `SELECT id, email, username, display_name, password_hash, is_admin, approval_status
          FROM users
          WHERE LOWER(email) = $1 OR LOWER(username) = $1
          LIMIT 1`,
         [identifier]
       );
 
-      const user = found.rows[0];
-      const verifyResult = user
-        ? verifyPasswordWithStatus(password, user.password_hash)
-        : { valid: false, needsRehash: false };
+      const user = foundUser.rows[0];
+      if (user) {
+        const verifyResult = verifyPasswordWithStatus(password, user.password_hash);
+        if (!verifyResult.valid) {
+          authLimiter.record(key);
+          res.status(401).json({ error: 'Invalid email/username or password.' });
+          return;
+        }
 
-      if (!user || !verifyResult.valid) {
+        if (user.approval_status === 'pending') {
+          authLimiter.reset(key);
+          res.status(403).json({
+            error: 'Your account is pending administrator approval. Please check back once approved.',
+            code: 'ACCOUNT_PENDING',
+          });
+          return;
+        }
+
+        if (user.approval_status === 'rejected') {
+          authLimiter.reset(key);
+          res.status(403).json({
+            error: 'Your account request was declined by an administrator.',
+            code: 'ACCOUNT_REJECTED',
+          });
+          return;
+        }
+
+        if (verifyResult.needsRehash) {
+          await query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [
+            hashPassword(password),
+            user.id,
+          ]);
+        }
+
+        authLimiter.reset(key);
+        const token = await createSession('user', user.id, rememberMe);
+        const families = await getBasicUserFamilies(user.id);
+
+        res.json({
+          token,
+          principal: {
+            type: 'user',
+            id: user.id,
+            email: user.email,
+            username: user.username,
+            displayName: user.display_name,
+            isAdmin: user.is_admin,
+          },
+          families,
+        });
+        return;
+      }
+
+      // Fallback: check shared read-only guest_accounts by username
+      const foundGuest = await query<{
+        id: string;
+        username: string;
+        display_name: string;
+        password_hash: string;
+        family_id: string | null;
+        is_active: boolean;
+      }>(
+        `SELECT id, username, display_name, password_hash, family_id, is_active
+         FROM guest_accounts
+         WHERE LOWER(username) = $1
+         LIMIT 1`,
+        [identifier]
+      );
+
+      const guest = foundGuest.rows[0];
+      const guestVerify =
+        guest && guest.is_active
+          ? verifyPasswordWithStatus(password, guest.password_hash)
+          : { valid: false, needsRehash: false };
+
+      if (!guest || !guest.is_active || !guestVerify.valid) {
         authLimiter.record(key);
         res.status(401).json({ error: 'Invalid email/username or password.' });
         return;
       }
 
-      if (verifyResult.needsRehash) {
-        await query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [
-          hashPassword(password),
-          user.id,
-        ]);
+      if (guestVerify.needsRehash) {
+        await query(
+          'UPDATE guest_accounts SET password_hash = $1, updated_at = NOW() WHERE id = $2',
+          [hashPassword(password), guest.id]
+        );
       }
 
       authLimiter.reset(key);
-      const token = await createSession('user', user.id, rememberMe);
-      const families = await getBasicUserFamilies(user.id);
+      const token = await createSession('guest', guest.id, false);
 
       res.json({
         token,
         principal: {
-          type: 'user',
-          id: user.id,
-          email: user.email,
-          username: user.username,
-          displayName: user.display_name,
+          type: 'guest',
+          id: guest.id,
+          username: guest.username,
+          displayName: guest.display_name,
+          familyId: guest.family_id,
         },
-        families,
+        families: [],
       });
     } catch (err) {
       console.error('[Auth] Login error:', err);
@@ -565,9 +734,18 @@ export function registerAuthRoutes(app: Express): void {
       const families =
         principal.type === 'user' ? await getBasicUserFamilies(principal.userId) : [];
 
+      let pendingUsersCount = 0;
+      if (principal.type === 'user' && principal.isAdmin) {
+        const pendingRes = await query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count FROM users WHERE approval_status = 'pending'`
+        );
+        pendingUsersCount = pendingRes.rows[0]?.count ?? 0;
+      }
+
       res.json({
         principal: toPublicPrincipal(principal),
         families,
+        pendingUsersCount,
       });
     } catch (err) {
       console.error('[Auth] /me error:', err);
