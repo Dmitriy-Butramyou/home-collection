@@ -2,6 +2,8 @@
 set -euo pipefail
 
 # Reusable production update script for Home Collection (systemd + PostgreSQL + Caddy)
+# Safe for both interactive SSH and non-interactive GitHub Actions SSH deployments.
+#
 # Usage:
 #   ./deploy/update.sh
 #   SERVICE_NAME=home-collection BRANCH=main ./deploy/update.sh
@@ -10,6 +12,18 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="${APP_DIR:-$(cd -- "${SCRIPT_DIR}/.." && pwd)}"
 BRANCH="${BRANCH:-main}"
 SERVICE_NAME="${SERVICE_NAME:-home-collection}"
+
+# Ensure Node/npm are on PATH in non-interactive SSH sessions (supports system Node & nvm)
+export PATH="/usr/local/bin:/usr/bin:/bin:${HOME}/.local/bin:${PATH}"
+if ! command -v npm >/dev/null 2>&1 && [ -s "${HOME}/.nvm/nvm.sh" ]; then
+  # shellcheck disable=SC1091
+  . "${HOME}/.nvm/nvm.sh"
+fi
+
+if ! command -v npm >/dev/null 2>&1; then
+  echo "Error: npm not found in PATH for user $(whoami)." >&2
+  exit 1
+fi
 
 cd "$APP_DIR"
 
@@ -37,7 +51,11 @@ echo "==> Applying any pending PostgreSQL migrations..."
 npm run db:migrate
 
 echo "==> Restarting systemd service (${SERVICE_NAME})..."
-sudo systemctl restart "$SERVICE_NAME"
+if [ "$(id -u)" -eq 0 ]; then
+  systemctl restart "$SERVICE_NAME"
+else
+  sudo -n systemctl restart "$SERVICE_NAME"
+fi
 
 echo "==> Waiting for health check on http://127.0.0.1:${APP_PORT}/api/health..."
 for i in $(seq 1 15); do
@@ -49,5 +67,9 @@ for i in $(seq 1 15); do
 done
 
 echo "Error: ${SERVICE_NAME} failed health check after restart. Recent logs:" >&2
-sudo journalctl -u "$SERVICE_NAME" -n 30 --no-pager >&2 || true
+if [ "$(id -u)" -eq 0 ]; then
+  journalctl -u "$SERVICE_NAME" -n 30 --no-pager >&2 || true
+else
+  sudo -n journalctl -u "$SERVICE_NAME" -n 30 --no-pager >&2 || true
+fi
 exit 1
