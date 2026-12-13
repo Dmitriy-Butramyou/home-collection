@@ -29,9 +29,7 @@ import { Navbar } from './components/Navbar';
 import { CollectionsHome } from './components/CollectionsHome';
 import { CollectionWorkspace } from './components/CollectionWorkspace';
 import { CollectionBuilderModal } from './components/CollectionBuilderModal';
-import { FamilyModal } from './components/FamilyModal';
-import { GuestAccessModal } from './components/GuestAccessModal';
-import { AdminUsersModal } from './components/AdminUsersModal';
+import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 
 interface ToastState {
   id: number;
@@ -83,9 +81,7 @@ export default function App() {
   const [builderTarget, setBuilderTarget] = useState<CollectionDetail | null | undefined>(
     undefined
   ); // undefined = closed, null = create, CollectionDetail = edit
-  const [showFamilyModal, setShowFamilyModal] = useState(false);
-  const [showGuestModal, setShowGuestModal] = useState(false);
-  const [showAdminModal, setShowAdminModal] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
 
   // Deep-link invite code
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(() =>
@@ -112,9 +108,7 @@ export default function App() {
     setPendingUsersCount(0);
     setActiveCollectionId(null);
     setBuilderTarget(undefined);
-    setShowFamilyModal(false);
-    setShowGuestModal(false);
-    setShowAdminModal(false);
+    setSettingsTab(null);
     setOfferLocalImport(false);
   }, []);
 
@@ -331,14 +325,36 @@ export default function App() {
     );
   }
 
+  const toastElement = toast ? (
+    <div className="fixed bottom-5 right-5 z-50 max-w-sm">
+      <div
+        className={`flex items-center gap-2.5 px-4 py-3 rounded-2xl shadow-lg border text-xs font-semibold ${
+          toast.tone === 'error'
+            ? 'bg-rose-950 text-rose-50 border-rose-800'
+            : 'bg-stone-900 text-stone-50 border-stone-800'
+        }`}
+      >
+        {toast.tone === 'error' ? (
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+        ) : (
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        )}
+        <span>{toast.message}</span>
+      </div>
+    </div>
+  ) : null;
+
   if (!principal) {
     return (
-      <AuthGate
-        pendingInviteCode={pendingInviteCode}
-        initialRightMode={authInitialMode}
-        onAuthSuccess={handleAuthSuccess}
-        onEnterLocalGuest={handleEnterLocalGuest}
-      />
+      <>
+        <AuthGate
+          pendingInviteCode={pendingInviteCode}
+          initialRightMode={authInitialMode}
+          onAuthSuccess={handleAuthSuccess}
+          onEnterLocalGuest={handleEnterLocalGuest}
+        />
+        {toastElement}
+      </>
     );
   }
 
@@ -352,15 +368,12 @@ export default function App() {
       <Navbar
         principal={principal}
         activeCollectionName={activeCollectionSummary?.name ?? null}
-        familyCount={families.length}
         pendingUsersCount={pendingUsersCount}
         onGoHome={() => {
           setActiveCollectionId(null);
           refreshProfileAndCollections();
         }}
-        onOpenFamilies={() => setShowFamilyModal(true)}
-        onOpenGuests={() => setShowGuestModal(true)}
-        onOpenAdmin={() => setShowAdminModal(true)}
+        onOpenSettings={(tab) => setSettingsTab(tab || 'account')}
         onPromptSignUp={() => handleExitLocalGuest('register')}
         onLogout={handleLogout}
       />
@@ -429,7 +442,7 @@ export default function App() {
           loading={loadingCollections}
           onSelectCollection={(id) => setActiveCollectionId(id)}
           onCreateCollection={() => setBuilderTarget(null)}
-          onOpenFamilies={() => setShowFamilyModal(true)}
+          onOpenFamilies={() => setSettingsTab('families')}
           onPromptSignUp={() => handleExitLocalGuest('register')}
         />
       )}
@@ -463,57 +476,38 @@ export default function App() {
           />
         )}
 
-      {/* Family & Invites Modal */}
-      {showFamilyModal && principal.type === 'user' && (
-        <FamilyModal
-          onClose={() => setShowFamilyModal(false)}
+      {/* Unified Settings Modal (Account, Families, Guests, Admin, Sign Out) */}
+      {settingsTab !== null && principal.type === 'user' && (
+        <SettingsModal
+          principal={principal}
+          initialTab={settingsTab}
+          collections={collections}
+          families={families}
+          pendingUsersCount={pendingUsersCount}
+          onClose={() => setSettingsTab(null)}
+          onPrincipalUpdated={(nextPrincipal) => {
+            setPrincipal(nextPrincipal);
+            setWorkspaceRefreshTick((t) => t + 1);
+          }}
           onFamiliesChanged={() => {
             refreshProfileAndCollections();
             setWorkspaceRefreshTick((t) => t + 1);
+          }}
+          onPendingCountChanged={setPendingUsersCount}
+          onAccountDeleted={() => {
+            handleForcedLogout();
+            notify('Your account and all owned data have been permanently deleted.');
+          }}
+          onLogout={() => {
+            setSettingsTab(null);
+            handleLogout();
           }}
           onNotify={notify}
         />
       )}
 
-      {/* Guest Access Modal */}
-      {showGuestModal && principal.type === 'user' && (
-        <GuestAccessModal
-          collections={collections}
-          families={families}
-          onClose={() => setShowGuestModal(false)}
-          onNotify={notify}
-        />
-      )}
-
-      {/* Admin Users & Approval Modal */}
-      {showAdminModal && principal.type === 'user' && principal.isAdmin && (
-        <AdminUsersModal
-          currentUserId={principal.id}
-          onClose={() => setShowAdminModal(false)}
-          onPendingCountChanged={setPendingUsersCount}
-          onNotify={notify}
-        />
-      )}
-
       {/* Toast Notification */}
-      {toast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm">
-          <div
-            className={`flex items-center gap-2.5 px-4 py-3 rounded-2xl shadow-lg border text-xs font-semibold ${
-              toast.tone === 'error'
-                ? 'bg-rose-950 text-rose-50 border-rose-800'
-                : 'bg-stone-900 text-stone-50 border-stone-800'
-            }`}
-          >
-            {toast.tone === 'error' ? (
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            )}
-            <span>{toast.message}</span>
-          </div>
-        </div>
-      )}
+      {toastElement}
     </div>
   );
 }

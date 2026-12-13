@@ -7,6 +7,7 @@ import {
   hashSessionToken,
   verifyPasswordWithStatus,
 } from '../lib/security';
+import { deleteCollectionUploads } from '../lib/uploads';
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 
@@ -753,6 +754,234 @@ export function registerAuthRoutes(app: Express): void {
     }
   });
 
+  // PATCH /api/auth/profile
+  app.patch('/api/auth/profile', requireUser, async (req: Request, res: Response) => {
+    try {
+      const user = req.authPrincipal as UserPrincipal;
+      const hasDisplayName = req.body?.displayName !== undefined;
+      const hasUsername = req.body?.username !== undefined;
+      const hasEmail = req.body?.email !== undefined;
+
+      if (!hasDisplayName && !hasUsername && !hasEmail) {
+        res.status(400).json({ error: 'Provide at least one profile field to update.' });
+        return;
+      }
+
+      const nextDisplayName = hasDisplayName
+        ? typeof req.body.displayName === 'string'
+          ? req.body.displayName.trim()
+          : ''
+        : user.displayName;
+      const nextUsername = hasUsername
+        ? typeof req.body.username === 'string'
+          ? req.body.username.trim().toLowerCase()
+          : ''
+        : user.username;
+      const nextEmail = hasEmail
+        ? typeof req.body.email === 'string'
+          ? req.body.email.trim().toLowerCase()
+          : ''
+        : user.email;
+
+      if (!nextDisplayName || nextDisplayName.length > 64) {
+        res.status(400).json({ error: 'Display name is required (max 64 characters).' });
+        return;
+      }
+      if (!nextUsername || !USERNAME_REGEX.test(nextUsername)) {
+        res.status(400).json({
+          error: 'Username must be 2–32 characters using letters, numbers, dots, underscores, or hyphens.',
+        });
+        return;
+      }
+      if (!nextEmail || !EMAIL_REGEX.test(nextEmail) || nextEmail.length > 254) {
+        res.status(400).json({ error: 'Please provide a valid email address.' });
+        return;
+      }
+
+      if (nextUsername !== user.username.toLowerCase()) {
+        const guestCollision = await query<{ id: string }>(
+          'SELECT id FROM guest_accounts WHERE LOWER(username) = $1 LIMIT 1',
+          [nextUsername]
+        );
+        if (guestCollision.rows.length > 0) {
+          res.status(409).json({ error: 'That username is already taken.' });
+          return;
+        }
+      }
+
+      const updatedRes = await query<{
+        id: string;
+        email: string;
+        username: string;
+        display_name: string;
+        is_admin: boolean;
+      }>(
+        `UPDATE users
+         SET display_name = $1,
+             username = $2,
+             email = $3,
+             updated_at = NOW()
+         WHERE id = $4
+         RETURNING id, email, username, display_name, is_admin`,
+        [nextDisplayName, nextUsername, nextEmail, user.userId]
+      );
+
+      const updated = updatedRes.rows[0];
+      if (!updated) {
+        res.status(404).json({ error: 'Account not found.' });
+        return;
+      }
+
+      res.json({
+        principal: {
+          type: 'user',
+          id: updated.id,
+          email: updated.email,
+          username: updated.username,
+          displayName: updated.display_name,
+          isAdmin: updated.is_admin,
+        },
+      });
+    } catch (err: unknown) {
+      const pgErr = err as { code?: string; constraint?: string };
+      if (pgErr?.code === '23505') {
+        if (pgErr.constraint?.includes('email')) {
+          res.status(409).json({ error: 'An account with that email already exists.' });
+          return;
+        }
+        if (pgErr.constraint?.includes('username')) {
+          res.status(409).json({ error: 'That username is already taken.' });
+          return;
+        }
+        res.status(409).json({ error: 'Email or username is already registered.' });
+        return;
+      }
+      console.error('[Auth] Profile update error:', err);
+      res.status(500).json({ error: 'Failed to update profile.' });
+    }
+  });
+
+  // POST /api/auth/password
+  app.post('/api/auth/password', requireUser, async (req: Request, res: Response) => {
+    const key = getClientKey(req, 'change-password');
+    const limit = authLimiter.check(key);
+    if (!limit.allowed) {
+      res.status(429).json({
+        error: `Too many attempts. Please try again in ${limit.retryAfterSeconds}s.`,
+      });
+      return;
+    }
+
+    try {
+      const user = req.authPrincipal as UserPrincipal;
+      const currentPassword =
+        typeof req.body?.currentPassword === 'string' ? req.body.currentPassword.trim() : '';
+      const newPassword =
+        typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
+
+      if (!currentPassword) {
+        res.status(400).json({ error: 'Current password is required.' });
+        return;
+      }
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        res.status(400).json({ error: 'New password must be between 6 and 128 characters.' });
+        return;
+      }
+
+      const found = await query<{ password_hash: string }>(
+        'SELECT password_hash FROM users WHERE id = $1',
+        [user.userId]
+      );
+      const row = found.rows[0];
+      const verifyResult = row
+        ? verifyPasswordWithStatus(currentPassword, row.password_hash)
+        : { valid: false, needsRehash: false };
+
+      if (!verifyResult.valid) {
+        authLimiter.record(key);
+        res.status(401).json({ error: 'Current password is incorrect.' });
+        return;
+      }
+
+      authLimiter.reset(key);
+      const nextHash = hashPassword(newPassword);
+      await withTransaction(async (client) => {
+        await client.query(
+          'UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2',
+          [nextHash, user.userId]
+        );
+        // Sign out other devices while keeping the current session active
+        await client.query(
+          'DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2',
+          [user.userId, user.tokenHash]
+        );
+      });
+
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('[Auth] Change password error:', err);
+      res.status(500).json({ error: 'Failed to update password.' });
+    }
+  });
+
+  // DELETE /api/auth/account
+  app.delete('/api/auth/account', requireUser, async (req: Request, res: Response) => {
+    const key = getClientKey(req, 'delete-account');
+    const limit = authLimiter.check(key);
+    if (!limit.allowed) {
+      res.status(429).json({
+        error: `Too many attempts. Please try again in ${limit.retryAfterSeconds}s.`,
+      });
+      return;
+    }
+
+    try {
+      const user = req.authPrincipal as UserPrincipal;
+      const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+      if (!password) {
+        res.status(400).json({ error: 'Current password is required to delete your account.' });
+        return;
+      }
+
+      const found = await query<{ password_hash: string }>(
+        'SELECT password_hash FROM users WHERE id = $1',
+        [user.userId]
+      );
+      const row = found.rows[0];
+      const verifyResult = row
+        ? verifyPasswordWithStatus(password, row.password_hash)
+        : { valid: false, needsRehash: false };
+
+      if (!verifyResult.valid) {
+        authLimiter.record(key);
+        res.status(401).json({ error: 'Password is incorrect.' });
+        return;
+      }
+
+      authLimiter.reset(key);
+      const result = await deleteUserAccountWithData(user.userId, {
+        allowLastAdminIfSoleUser: true,
+      });
+
+      if (!result.deleted) {
+        res.status(404).json({ error: 'Account not found.' });
+        return;
+      }
+
+      res.json({ ok: true, deletedCollections: result.deletedCollectionCount });
+    } catch (err) {
+      if (err instanceof Error && err.message === 'LAST_ADMIN') {
+        res.status(400).json({
+          error:
+            'You are the last administrator while other approved accounts exist. Promote another admin before deleting your account.',
+        });
+        return;
+      }
+      console.error('[Auth] Delete account error:', err);
+      res.status(500).json({ error: 'Failed to delete account.' });
+    }
+  });
+
   // POST /api/auth/logout
   app.post('/api/auth/logout', requireAuth, async (req: Request, res: Response) => {
     try {
@@ -763,4 +992,106 @@ export function registerAuthRoutes(app: Express): void {
       res.status(500).json({ error: 'Failed to sign out.' });
     }
   });
+}
+
+/**
+ * Permanently deletes a user account and all user-owned data (personal & owned collections,
+ * local WebP uploads, guest accounts, invites, member statuses, and sessions).
+ * For shared families and items added inside another owner's shared collection, transfers
+ * ownership references safely so remaining family members do not lose their data.
+ */
+export async function deleteUserAccountWithData(
+  userId: string,
+  options: { allowLastAdminIfSoleUser?: boolean } = {}
+): Promise<{ deleted: boolean; deletedCollectionCount: number }> {
+  const { deleted, ownedCollectionIds } = await withTransaction(async (client) => {
+    const existingRes = await client.query<{
+      id: string;
+      is_admin: boolean;
+      approval_status: ApprovalStatus;
+    }>('SELECT id, is_admin, approval_status FROM users WHERE id = $1 FOR UPDATE', [userId]);
+
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      return { deleted: false, ownedCollectionIds: [] as string[] };
+    }
+
+    if (existing.is_admin && existing.approval_status === 'approved') {
+      const otherAdminsRes = await client.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count
+         FROM users
+         WHERE is_admin = TRUE AND approval_status = 'approved' AND id <> $1`,
+        [userId]
+      );
+      const otherApprovedUsersRes = await client.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count
+         FROM users
+         WHERE approval_status = 'approved' AND id <> $1`,
+        [userId]
+      );
+      const otherAdmins = otherAdminsRes.rows[0]?.count ?? 0;
+      const otherApprovedUsers = otherApprovedUsersRes.rows[0]?.count ?? 0;
+
+      if (otherAdmins === 0 && (otherApprovedUsers > 0 || !options.allowLastAdminIfSoleUser)) {
+        throw new Error('LAST_ADMIN');
+      }
+    }
+
+    const ownedColsRes = await client.query<{ id: string }>(
+      'SELECT id FROM collections WHERE owner_user_id = $1',
+      [userId]
+    );
+    const colIds = ownedColsRes.rows.map((r) => r.id);
+
+    // Delete all collections owned by this user (cascades fields, labels, items, statuses, guest access)
+    await client.query('DELETE FROM collections WHERE owner_user_id = $1', [userId]);
+
+    // Reassign created_by on items this user added to another owner's shared collection
+    await client.query(
+      `UPDATE collection_items ci
+       SET created_by = c.owner_user_id
+       FROM collections c
+       WHERE ci.collection_id = c.id AND ci.created_by = $1`,
+      [userId]
+    );
+
+    // Remove user from all families first
+    await client.query('DELETE FROM family_members WHERE user_id = $1', [userId]);
+
+    // Transfer families.created_by to earliest remaining member, or delete empty families
+    const createdFamiliesRes = await client.query<{ id: string }>(
+      'SELECT id FROM families WHERE created_by = $1',
+      [userId]
+    );
+    for (const fam of createdFamiliesRes.rows) {
+      const nextMemberRes = await client.query<{ user_id: string }>(
+        `SELECT user_id
+         FROM family_members
+         WHERE family_id = $1
+         ORDER BY joined_at ASC
+         LIMIT 1`,
+        [fam.id]
+      );
+      const nextMember = nextMemberRes.rows[0];
+      if (nextMember) {
+        await client.query('UPDATE families SET created_by = $1 WHERE id = $2', [
+          nextMember.user_id,
+          fam.id,
+        ]);
+      } else {
+        await client.query('DELETE FROM families WHERE id = $1', [fam.id]);
+      }
+    }
+
+    // Finally delete the user (cascades sessions, guest_accounts, family_invites, item_member_statuses)
+    await client.query('DELETE FROM users WHERE id = $1', [userId]);
+
+    return { deleted: true, ownedCollectionIds: colIds };
+  });
+
+  if (deleted && ownedCollectionIds.length > 0) {
+    await Promise.allSettled(ownedCollectionIds.map((colId) => deleteCollectionUploads(colId)));
+  }
+
+  return { deleted, deletedCollectionCount: ownedCollectionIds.length };
 }

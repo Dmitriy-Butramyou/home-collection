@@ -17,15 +17,17 @@ import { apiRequest, ApiError } from '../lib/api';
 import type { Family } from '../types';
 
 interface FamilyModalProps {
-  onClose: () => void;
+  onClose?: () => void;
   onFamiliesChanged: () => void;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
+  embedded?: boolean;
 }
 
 export const FamilyModal: React.FC<FamilyModalProps> = ({
   onClose,
   onFamiliesChanged,
   onNotify,
+  embedded = false,
 }) => {
   const [families, setFamilies] = useState<Family[]>([]);
   const [loading, setLoading] = useState(true);
@@ -169,47 +171,14 @@ export const FamilyModal: React.FC<FamilyModalProps> = ({
     }
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
-      onClick={onClose}
-    >
-      <div
-        className="bg-white border border-stone-200 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden my-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
-              <Users className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="font-editorial text-2xl font-semibold text-stone-900">
-                Families &amp; Invite Codes
-              </h2>
-              <p className="text-xs text-stone-500">
-                Every family member sees shared collections, can edit structure/items, and gets their own status tracker.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl text-stone-400 hover:text-stone-900 hover:bg-stone-100 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+  const body = (
+    <div className={embedded ? 'space-y-6' : 'flex-1 overflow-y-auto p-6 space-y-6'}>
+      {error && (
+        <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+          <span>{error}</span>
         </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {error && (
-            <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
-              <span>{error}</span>
-            </div>
-          )}
+      )}
 
           {/* Create & Join Forms */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -398,6 +367,47 @@ export const FamilyModal: React.FC<FamilyModalProps> = ({
             )}
           </div>
         </div>
+  );
+
+  if (embedded) {
+    return body;
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white border border-stone-200 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden my-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
+              <Users className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-editorial text-2xl font-semibold text-stone-900">
+                Families &amp; Invite Codes
+              </h2>
+              <p className="text-xs text-stone-500">
+                Every family member sees shared collections, can edit structure/items, and gets their own status tracker.
+              </p>
+            </div>
+          </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-xl text-stone-400 hover:text-stone-900 hover:bg-stone-100 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+        {body}
       </div>
     </div>
   );

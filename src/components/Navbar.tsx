@@ -1,26 +1,22 @@
 import React from 'react';
 import {
+  ChevronDown,
   ChevronRight,
   Eye,
   HardDrive,
   Layers,
   LogOut,
-  Shield,
-  UserCheck,
   UserPlus,
-  Users,
 } from 'lucide-react';
 import type { AuthPrincipal } from '../types';
+import type { SettingsTab } from './SettingsModal';
 
 interface NavbarProps {
   principal: AuthPrincipal;
   activeCollectionName?: string | null;
-  familyCount: number;
   pendingUsersCount?: number;
   onGoHome: () => void;
-  onOpenFamilies: () => void;
-  onOpenGuests: () => void;
-  onOpenAdmin?: () => void;
+  onOpenSettings?: (tab?: SettingsTab) => void;
   onPromptSignUp?: () => void;
   onLogout: () => void;
 }
@@ -28,12 +24,9 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   principal,
   activeCollectionName,
-  familyCount,
   pendingUsersCount = 0,
   onGoHome,
-  onOpenFamilies,
-  onOpenGuests,
-  onOpenAdmin,
+  onOpenSettings,
   onPromptSignUp,
   onLogout,
 }) => {
@@ -62,115 +55,97 @@ export const Navbar: React.FC<NavbarProps> = ({
           {activeCollectionName && (
             <div className="flex items-center gap-1.5 min-w-0 text-sm text-stone-500">
               <ChevronRight className="w-4 h-4 shrink-0 text-stone-400" />
-              <span className="font-semibold text-stone-900 truncate max-w-[160px] sm:max-w-[260px]">
+              <span className="font-semibold text-stone-900 truncate max-w-[180px] sm:max-w-[280px]">
                 {activeCollectionName}
               </span>
             </div>
           )}
         </div>
 
-        {/* Right: Actions & User Badge */}
+        {/* Right: User Settings Trigger (for registered users) or Guest Controls */}
         <div className="flex items-center gap-2 shrink-0">
           {isUser && (
-            <>
-              <button
-                type="button"
-                onClick={onOpenFamilies}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 bg-white border border-stone-200 hover:bg-stone-50 hover:border-stone-300 transition-colors cursor-pointer"
-                title="Manage Families & Invites"
-              >
-                <Users className="w-4 h-4 text-amber-700" />
-                <span className="hidden md:inline">Family</span>
-                {familyCount > 0 && (
-                  <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-100 text-amber-900 font-bold">
-                    {familyCount}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenGuests}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 bg-white border border-stone-200 hover:bg-stone-50 hover:border-stone-300 transition-colors cursor-pointer"
-                title="Manage Read-Only Guest Accounts"
-              >
-                <Shield className="w-4 h-4 text-sky-700" />
-                <span className="hidden md:inline">Guests</span>
-              </button>
-
-              {principal.isAdmin && onOpenAdmin && (
-                <button
-                  type="button"
-                  onClick={onOpenAdmin}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 bg-white border border-stone-200 hover:bg-stone-50 hover:border-stone-300 transition-colors cursor-pointer"
-                  title="Approve Users & Manage Admins"
-                >
-                  <UserCheck className="w-4 h-4 text-emerald-700" />
-                  <span className="hidden md:inline">Admin</span>
-                  {pendingUsersCount > 0 && (
-                    <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-500 text-white font-bold">
-                      {pendingUsersCount}
-                    </span>
-                  )}
-                </button>
-              )}
-            </>
-          )}
-
-          {isLocalGuest && onPromptSignUp && (
             <button
               type="button"
-              onClick={onPromptSignUp}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white bg-stone-900 hover:bg-stone-800 transition-colors cursor-pointer"
-              title="Create an account to migrate your local collections"
+              onClick={() => onOpenSettings?.('account')}
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 hover:border-stone-300 text-xs font-medium text-stone-800 shadow-2xs transition-colors cursor-pointer"
+              title="Open Account & App Settings"
+              aria-label="Open Settings"
             >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sign Up &amp; Sync</span>
-              <span className="sm:hidden">Sign Up</span>
+              <span className="w-5 h-5 rounded-full bg-stone-900 text-white text-[10px] font-bold flex items-center justify-center uppercase shrink-0">
+                {principal.displayName.slice(0, 1)}
+              </span>
+              <span className="max-w-[120px] sm:max-w-[160px] truncate font-semibold">
+                {principal.displayName}
+              </span>
+              {principal.isAdmin && pendingUsersCount > 0 && (
+                <span
+                  className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-500 text-white font-bold"
+                  title={`${pendingUsersCount} pending account approval(s)`}
+                >
+                  {pendingUsersCount}
+                </span>
+              )}
+              <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
             </button>
           )}
 
-          {/* Profile Pill */}
-          <div
-            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium ${
-              isReadOnlyGuest
-                ? 'bg-sky-50 border-sky-200 text-sky-900'
-                : isLocalGuest
-                  ? 'bg-amber-50 border-amber-200 text-amber-950'
-                  : 'bg-stone-100 border-stone-200 text-stone-800'
-            }`}
-          >
-            {isReadOnlyGuest ? (
-              <Eye className="w-3.5 h-3.5 text-sky-700" />
-            ) : isLocalGuest ? (
-              <HardDrive className="w-3.5 h-3.5 text-amber-700" />
-            ) : (
-              <span className="w-5 h-5 rounded-full bg-stone-900 text-white text-[10px] font-bold flex items-center justify-center uppercase">
-                {principal.displayName.slice(0, 1)}
-              </span>
-            )}
-            <span className="max-w-[110px] truncate font-semibold">{principal.displayName}</span>
-            {isReadOnlyGuest && (
-              <span className="text-[10px] uppercase tracking-wider font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded">
-                Read-only
-              </span>
-            )}
-            {isLocalGuest && (
-              <span className="hidden sm:inline text-[10px] uppercase tracking-wider font-bold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">
-                Local
-              </span>
-            )}
-          </div>
+          {isLocalGuest && (
+            <>
+              {onPromptSignUp && (
+                <button
+                  type="button"
+                  onClick={onPromptSignUp}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white bg-stone-900 hover:bg-stone-800 transition-colors cursor-pointer"
+                  title="Create an account to migrate your local collections"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Sign Up &amp; Sync</span>
+                  <span className="sm:hidden">Sign Up</span>
+                </button>
+              )}
 
-          <button
-            type="button"
-            onClick={onLogout}
-            className="p-2 rounded-xl text-stone-500 hover:text-stone-900 hover:bg-stone-200/60 transition-colors cursor-pointer"
-            title={isLocalGuest ? 'Back to Sign In' : 'Sign Out'}
-            aria-label={isLocalGuest ? 'Back to Sign In' : 'Sign Out'}
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border bg-amber-50 border-amber-200 text-amber-950 text-xs font-medium">
+                <HardDrive className="w-3.5 h-3.5 text-amber-700" />
+                <span className="max-w-[110px] truncate font-semibold">{principal.displayName}</span>
+                <span className="hidden sm:inline text-[10px] uppercase tracking-wider font-bold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">
+                  Local
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={onLogout}
+                className="p-2 rounded-xl text-stone-500 hover:text-stone-900 hover:bg-stone-200/60 transition-colors cursor-pointer"
+                title="Back to Sign In"
+                aria-label="Back to Sign In"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </>
+          )}
+
+          {isReadOnlyGuest && (
+            <>
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border bg-sky-50 border-sky-200 text-sky-900 text-xs font-medium">
+                <Eye className="w-3.5 h-3.5 text-sky-700" />
+                <span className="max-w-[110px] truncate font-semibold">{principal.displayName}</span>
+                <span className="text-[10px] uppercase tracking-wider font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded">
+                  Read-only
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={onLogout}
+                className="p-2 rounded-xl text-stone-500 hover:text-stone-900 hover:bg-stone-200/60 transition-colors cursor-pointer"
+                title="Sign Out"
+                aria-label="Sign Out"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </>
+          )}
         </div>
       </div>
     </header>

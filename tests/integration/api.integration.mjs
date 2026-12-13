@@ -617,5 +617,139 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
 
     const afterLogout = await api(baseUrl, '/api/auth/me', { token: guestToken });
     assert.equal(afterLogout.status, 401);
+
+    // 12. Self-service Profile Update (displayName, username, email) + uniqueness & guest collision checks
+    const collideGuestProfile = await api(baseUrl, '/api/auth/profile', {
+      method: 'PATCH',
+      token: tokenB,
+      body: { username: 'guest_friend' },
+    });
+    assert.equal(collideGuestProfile.status, 409);
+
+    const collideUserProfile = await api(baseUrl, '/api/auth/profile', {
+      method: 'PATCH',
+      token: tokenB,
+      body: { email: 'alice@example.com' },
+    });
+    assert.equal(collideUserProfile.status, 409);
+
+    const updateProfileB = await api(baseUrl, '/api/auth/profile', {
+      method: 'PATCH',
+      token: tokenB,
+      body: {
+        displayName: 'Bobby Tables',
+        username: 'bobby',
+        email: 'bobby@example.com',
+      },
+    });
+    assert.equal(updateProfileB.status, 200);
+    assert.equal(updateProfileB.data.principal.displayName, 'Bobby Tables');
+    assert.equal(updateProfileB.data.principal.username, 'bobby');
+    assert.equal(updateProfileB.data.principal.email, 'bobby@example.com');
+
+    // 13. Self-service Password Change keeps current session active and revokes other sessions
+    const secondLoginB = await api(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { identifier: 'bobby@example.com', password: 'password123' },
+    });
+    assert.equal(secondLoginB.status, 200);
+    const secondTokenB = secondLoginB.data.token;
+
+    const wrongPwChange = await api(baseUrl, '/api/auth/password', {
+      method: 'POST',
+      token: tokenB,
+      body: { currentPassword: 'wrong-password', newPassword: 'brandnewpassword' },
+    });
+    assert.equal(wrongPwChange.status, 401);
+
+    const okPwChange = await api(baseUrl, '/api/auth/password', {
+      method: 'POST',
+      token: tokenB,
+      body: { currentPassword: 'password123', newPassword: 'brandnewpassword' },
+    });
+    assert.equal(okPwChange.status, 200);
+
+    // Current session (tokenB) remains valid while secondTokenB was signed out
+    const meBStillActive = await api(baseUrl, '/api/auth/me', { token: tokenB });
+    assert.equal(meBStillActive.status, 200);
+    const meBSecondRevoked = await api(baseUrl, '/api/auth/me', { token: secondTokenB });
+    assert.equal(meBSecondRevoked.status, 401);
+
+    // 14. Danger Zone: Delete Account & All Owned Data (with last-admin guard & upload cleanup)
+    // Alice is the last approved admin while Bobby is still an approved user -> blocked with 400
+    const adminLastDeleteBlocked = await api(baseUrl, '/api/auth/account', {
+      method: 'DELETE',
+      token: tokenA,
+      body: { password: 'password123' },
+    });
+    assert.equal(adminLastDeleteBlocked.status, 400);
+
+    // Bobby creates a personal collection with an uploaded WebP cover AND adds an item to Alice's shared family collection
+    const bobColRes = await api(baseUrl, '/api/collections', {
+      method: 'POST',
+      token: tokenB,
+      body: {
+        name: 'Bobby Personal Records',
+        fields: [
+          { fieldKey: 'name', catalogKey: 'name', label: 'Title', fieldType: 'text', isRequired: true, showOnCard: true, isFilterable: false, hiddenFromGuests: false },
+          { fieldKey: 'cover', catalogKey: 'cover', label: 'Cover', fieldType: 'image', isRequired: false, showOnCard: true, isFilterable: false, hiddenFromGuests: false },
+        ],
+      },
+    });
+    assert.equal(bobColRes.status, 201);
+    const bobColId = bobColRes.data.collection.id;
+
+    const bobUpload = await api(baseUrl, `/api/uploads/${bobColId}`, {
+      method: 'POST',
+      token: tokenB,
+      body: { dataUrl: TINY_PNG_DATA_URI },
+    });
+    assert.equal(bobUpload.status, 201);
+    const bobUploadPath = path.join(tempUploadsDir, bobUpload.data.url.replace(/^\/uploads\//, ''));
+    assert.equal(fs.existsSync(bobUploadPath), true);
+
+    const bobSharedItem = await api(baseUrl, `/api/collections/${sharedColId}/items`, {
+      method: 'POST',
+      token: tokenB,
+      body: { data: { name: 'Shared Contribution From Bobby', author: 'Bobby' } },
+    });
+    assert.equal(bobSharedItem.status, 201);
+
+    // Wrong password rejected
+    const badDeleteB = await api(baseUrl, '/api/auth/account', {
+      method: 'DELETE',
+      token: tokenB,
+      body: { password: 'password123' }, // old password
+    });
+    assert.equal(badDeleteB.status, 401);
+
+    // Valid password deletes Bobby, Bobby's collection, and Bobby's uploaded files on disk
+    const deleteB = await api(baseUrl, '/api/auth/account', {
+      method: 'DELETE',
+      token: tokenB,
+      body: { password: 'brandnewpassword' },
+    });
+    assert.equal(deleteB.status, 200);
+    assert.equal(deleteB.data.deletedCollections, 1);
+    assert.equal(fs.existsSync(bobUploadPath), false, 'Owned collection uploads removed on account deletion');
+
+    // Bobby's session & login are gone
+    const meBAfterDelete = await api(baseUrl, '/api/auth/me', { token: tokenB });
+    assert.equal(meBAfterDelete.status, 401);
+    const loginBAfterDelete = await api(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { identifier: 'bobby', password: 'brandnewpassword' },
+    });
+    assert.equal(loginBAfterDelete.status, 401);
+
+    // Alice's shared family collection and Bobby's contributed item inside it survive cleanly
+    const aliceSharedAfter = await api(baseUrl, `/api/collections/${sharedColId}/items`, {
+      token: tokenA,
+    });
+    assert.equal(aliceSharedAfter.status, 200);
+    assert.ok(
+      aliceSharedAfter.data.items.some((i) => i.data.name === 'Shared Contribution From Bobby'),
+      'Item added to another owner shared collection survives departing member deletion'
+    );
   });
 });
