@@ -82,3 +82,12 @@ On a production host managed by `systemd`, run the reusable update script from t
 ./deploy/update.sh
 ```
 
+## GitHub Actions CI/CD Pipeline
+
+1. **Pull Requests (`.github/workflows/ci.yml`)**: Every PR targeting `main` runs `npm run lint`, `npm test`, `npm run build`, PostgreSQL 16 integration tests, and a production `Dockerfile` build check before merge.
+2. **Merge to `main` (`.github/workflows/deploy.yml`)**:
+   - **Test & Build**: Re-runs lint, unit tests, build, and PostgreSQL 16 integration tests on `main`.
+   - **Deploy to Production**: Connects over SSH to run `deploy/update.sh`, verifies `https://collection.dzmitry-butramyou.com/api/health`, and records an active GitHub **`production`** Deployment.
+   - **Release & Packages**: Automatically bumps the semantic version tag (`vX.Y.Z`), publishes the container image to **GitHub Packages (GHCR)** tagged with `vX.Y.Z`, `production`, and `latest`, and creates a **GitHub Release** with generated notes and deployment details.
+
+
