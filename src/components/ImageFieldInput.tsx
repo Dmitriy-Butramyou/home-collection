@@ -54,14 +54,14 @@ export const ImageFieldInput: React.FC<ImageFieldInputProps> = ({
     <div className="space-y-2.5">
       <div className="flex flex-col sm:flex-row gap-3 items-start">
         {/* Preview box */}
-        <div className="w-24 h-28 rounded-xl border border-stone-200 bg-stone-50 overflow-hidden shrink-0 flex items-center justify-center relative">
+        <div className="w-24 h-28 rounded-xl border border-stone-200 bg-stone-50 p-1.5 overflow-hidden shrink-0 flex items-center justify-center relative">
           {value ? (
             <>
               <img
                 src={value}
                 alt="Item preview"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
+                className="max-w-full max-h-full w-auto h-auto object-contain rounded-md"
               />
               {!disabled && (
                 <button

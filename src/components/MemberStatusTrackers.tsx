@@ -58,7 +58,7 @@ export const MemberStatusTrackers: React.FC<MemberStatusTrackersProps> = ({
 
   if (compact) {
     return (
-      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-stone-100">
+      <div className="flex flex-wrap gap-1 sm:gap-1.5 pt-2 border-t border-stone-100 min-w-0">
         {statuses.map((entry) => {
           const style = getAccentStyle(entry.statusColor);
           return (
@@ -72,13 +72,15 @@ export const MemberStatusTrackers: React.FC<MemberStatusTrackersProps> = ({
                   ? `${entry.displayName}: ${entry.statusLabel || 'Unset'} (click to cycle)`
                   : `${entry.displayName}: ${entry.statusLabel || 'Unset'}`
               }
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-medium transition-all ${style.badgeBg} ${style.badgeText} ${style.badgeBorder} ${
+              className={`inline-flex items-center gap-1 sm:gap-1.5 max-w-full min-w-0 px-2 py-0.5 rounded-full border text-[10px] sm:text-[11px] font-medium transition-all ${style.badgeBg} ${style.badgeText} ${style.badgeBorder} ${
                 canEdit ? 'hover:brightness-95 cursor-pointer' : 'cursor-default'
               } ${busyUserId === entry.userId ? 'opacity-60' : ''}`}
             >
-              <span className={`w-1.5 h-1.5 rounded-full ${style.dot}`} />
-              <span className="font-semibold truncate max-w-[70px]">{entry.displayName}:</span>
-              <span className="truncate max-w-[85px]">{entry.statusLabel || '—'}</span>
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dot}`} />
+              <span className="font-semibold truncate max-w-[60px] sm:max-w-[70px] shrink-0">
+                {entry.displayName}:
+              </span>
+              <span className="truncate min-w-0">{entry.statusLabel || '—'}</span>
             </button>
           );
         })}

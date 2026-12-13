@@ -328,13 +328,13 @@ export const DynamicItemModal: React.FC<DynamicItemModalProps> = ({
               {/* Top hero: cover + primary metadata */}
               <div className="flex flex-col sm:flex-row gap-5">
                 {coverField && (
-                  <div className="w-full sm:w-44 aspect-[4/3] sm:aspect-[3/4] rounded-2xl overflow-hidden bg-stone-100 border border-stone-200 shrink-0 flex items-center justify-center">
+                  <div className="w-full sm:w-48 h-60 sm:h-64 rounded-2xl overflow-hidden bg-stone-50 border border-stone-200/80 p-3 shrink-0 flex items-center justify-center">
                     {coverUrl ? (
                       <img
                         src={coverUrl}
                         alt={displayTitle}
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                        className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg shadow-sm"
                       />
                     ) : (
                       <div
