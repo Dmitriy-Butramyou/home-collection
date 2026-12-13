@@ -57,4 +57,4 @@ jobs:
         run: node --test 'tests/integration/api.integration.mjs'
 
       - name: Verify production Docker image builds
-        run: docker build --tag your-collection:pr-check .
+        run: docker buildx build --provenance=false --sbom=false --load --tag your-collection:pr-check .
