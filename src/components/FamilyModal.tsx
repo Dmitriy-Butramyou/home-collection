@@ -194,7 +194,7 @@ export const FamilyModal: React.FC<FamilyModalProps> = ({
                 type="text"
                 value={newFamilyName}
                 onChange={(e) => setNewFamilyName(e.target.value)}
-                placeholder="e.g. The Butramyou Household"
+                placeholder="e.g. The Family Household"
                 maxLength={80}
                 className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-stone-900/15"
               />
