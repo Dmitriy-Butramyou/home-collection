@@ -398,7 +398,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                           type="text"
                           value={displayName}
                           onChange={(e) => setDisplayName(e.target.value)}
-                          placeholder="e.g. Jhon"
+                          placeholder="e.g. John"
                           required
                           maxLength={64}
                           className="w-full pl-10 pr-3.5 py-2 bg-stone-50 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15 focus:border-stone-400 focus:bg-white transition-all"
