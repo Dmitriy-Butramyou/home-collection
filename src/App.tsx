@@ -24,6 +24,7 @@ import type {
   BasicFamily,
   CollectionDetail,
   CollectionSummary,
+  TabPreferenceInput,
 } from './types';
 import { AuthGate } from './components/AuthGate';
 import { Navbar } from './components/Navbar';
@@ -334,6 +335,21 @@ export default function App() {
     refreshProfileAndCollections();
   }, [refreshProfileAndCollections]);
 
+  const handleOptimisticTabPreferences = useCallback((tabs: TabPreferenceInput[]) => {
+    const prefMap = new Map(tabs.map((t) => [t.collectionId, t]));
+    setCollections((prev) =>
+      prev.map((col) => {
+        const pref = prefMap.get(col.id);
+        if (!pref) return col;
+        return {
+          ...col,
+          showInTabs: pref.showInTabs,
+          tabSortOrder: pref.sortOrder,
+        };
+      })
+    );
+  }, []);
+
   if (bootstrapping) {
     return (
       <div className="min-h-screen bg-[#FAF9F6] flex items-center justify-center text-stone-500 gap-2 text-sm">
@@ -424,6 +440,7 @@ export default function App() {
             setWorkspaceRefreshTick((t) => t + 1);
           }}
           onCollectionsChanged={refreshProfileAndCollections}
+          onTabPreferencesOptimisticChange={handleOptimisticTabPreferences}
           onPendingCountChanged={setPendingUsersCount}
           onAccountDeleted={() => {
             handleForcedLogout();

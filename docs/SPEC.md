@@ -642,3 +642,215 @@ export interface MobileBottomNavProps {
 6. **Mobile (`~390×844`):**
    - Top navbar stays uncluttered; fixed `MobileBottomNav` renders at the bottom with `Home`, visible collection tabs, and `Settings`.
    - Page content and toasts remain unobstructed above the bottom bar; Progress Dashboard stacks cleanly (3-column stat tiles, 1-column Currently Reading cards).
+
+---
+
+## 11. Follow-Up Enhancement: Intuitive Tab Position Reordering (`feat/tab-position-reordering`)
+
+**Status:** Approved for Implementation  
+**Database / Backend Changes:** None — existing `user_collection_tab_prefs.sort_order`, `GET /api/collections`, `PUT /api/preferences/tabs`, and `localGuestStore` already persist and serve tab order per user.
+
+### 11.1 Problem Statement & Goals
+
+In the initial Navigation Tabs panel, reordering relied solely on subtle `ChevronUp` / `ChevronDown` buttons without position indicators, drag-and-drop handles, or live preview, and changes did not appear in the top/bottom navigation bars until clicking `Save Tab Settings`.
+
+This follow-up upgrades **Settings → Navigation Tabs** so reordering (e.g., **1. Books Library → 2. Vinyl Records → 3. Board Games**) is unmistakable, fast on both desktop and mobile, and synced immediately:
+
+1. **Pure immutable `reorderList` helper** in `src/lib/statusProgress.ts` with thorough unit tests.
+2. **Live Tab Bar Preview** at the top of `TabPreferencesPanel` showing the exact left-to-right visible tab order with 1-based position badges, icons, names, and item counts.
+3. **Drag-and-Drop Reordering** via a prominent `GripVertical` drag handle on every row supporting **both desktop mouse HTML5 drag-and-drop AND mobile touch pointer dragging** with drop-target visual highlighting.
+4. **Direct Position Picker (`#1`, `#2`, `#3`, …)** `<select>` dropdown on every row to jump any collection straight to any slot in one click/tap.
+5. **Higher-Contrast `ArrowUp` / `ArrowDown` Buttons** with clear borders and explicit `aria-label`s.
+6. **Serialized Instant Auto-Save & Optimistic Live Sync** updating `Navbar` and `MobileBottomNav` immediately with zero latency, coalescing rapid interactions into a single in-flight queue (`PUT /api/preferences/tabs`), and offering an inline error banner + `Retry Save` button without losing the user's reordered draft on failure.
+
+### 11.2 Strictly Non-Overlapping Parallel File Ownership Slices
+
+| Slice | Owner Role | Exact Files (Modify Only) |
+| --- | --- | --- |
+| **Slice 1** | Shared Pure Reorder Helper & Unit Tests | `src/lib/statusProgress.ts`<br>`tests/unit/statusProgress.test.ts` |
+| **Slice 2** | Navigation Tabs UI & Live Optimistic Sync | `src/components/TabPreferencesPanel.tsx`<br>`src/components/SettingsPage.tsx`<br>`src/App.tsx` |
+
+> **Coordination Rule:** Slice 2 imports `reorderList` from `../lib/statusProgress` using the exact exported signature frozen in Section 11.3 below. No other files may be modified.
+
+### 11.3 Slice 1 — Shared Pure Helper & Unit Tests
+
+#### `src/lib/statusProgress.ts` (MODIFY)
+
+Add and export the following strictly browser- and server-safe generic helper:
+
+```ts
+export function reorderList<T>(
+  items: readonly T[],
+  fromIndex: number,
+  toIndex: number
+): T[] {
+  if (
+    !Number.isInteger(fromIndex) ||
+    !Number.isInteger(toIndex) ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex >= items.length ||
+    fromIndex === toIndex
+  ) {
+    return [...items];
+  }
+  const next = [...items];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+```
+
+- Always returns a new shallow-copied array; **never** mutates `items`.
+- Treats negative indices, indices `>= items.length`, `NaN`, `Infinity`, non-integers (e.g., `1.5`), empty lists, and `fromIndex === toIndex` as safe no-ops returning `[...items]`.
+
+#### `tests/unit/statusProgress.test.ts` (MODIFY)
+
+Add a `describe('reorderList', ...)` suite covering:
+1. Moving last item to first position (`['Board Games', 'Vinyl Records', 'Books Library']` → `reorderList(list, 2, 0)` → `['Books Library', 'Board Games', 'Vinyl Records']`, then `reorderList(step1, 2, 1)` → `['Books Library', 'Vinyl Records', 'Board Games']`).
+2. Moving first item to last position (`reorderList(['A', 'B', 'C'], 0, 2)` → `['B', 'C', 'A']`).
+3. Adjacent moves up (`1 → 0`) and down (`1 → 2`).
+4. No-ops returning equal elements in a new array reference (`assert.notEqual(res, input)`) on identical indices, negative indices, out-of-bounds indices, non-integer indices (`0.5`), `NaN`, `Infinity`, and empty arrays.
+5. Explicit verification that the input array is never mutated.
+
+### 11.4 Slice 2 — Upgraded `TabPreferencesPanel`, `SettingsPage`, and `App` Wiring
+
+#### A. `src/components/TabPreferencesPanel.tsx` (MODIFY)
+
+##### Updated Props Interface
+```ts
+export interface TabPreferencesPanelProps {
+  collections: CollectionSummary[];
+  onOptimisticChange?: (tabs: TabPreferenceInput[]) => void;
+  onSaved: () => Promise<void> | void;
+  onNotify: (message: string, tone?: 'success' | 'error') => void;
+}
+```
+
+##### 1. Live Tab Bar Preview
+- Rendered directly below the top counter / `Show All` / `Hide All` header bar (and above the reorderable list).
+- Container: warm editorial parchment surface (`p-3.5 rounded-2xl bg-[#FAF9F6] border border-stone-200/80 space-y-2`).
+- Header row: uppercase muted label `"Tab Bar Preview"` on the left, subtle caption `"Left-to-right order"` on the right.
+- When `visibleRows.length === 0`: displays a concise muted note (`"All collections are hidden from quick-switch tabs. Toggle any collection below to pin it."`).
+- When `visibleRows.length > 0`: renders an accessible `<div aria-label="Tab bar order preview" className="flex flex-wrap items-center gap-1.5">` listing every visible collection in exact draft order, each pill showing:
+  - 1-based position badge (`1`, `2`, `3`, …) styled in `bg-stone-900 text-amber-300 text-[10px] font-bold w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0`
+  - Collection icon (`renderCollectionIcon(col.icon, 'w-3.5 h-3.5 shrink-0')`)
+  - Truncated collection name (`max-w-[140px] truncate`)
+  - Compact item count badge (`col.itemCount`)
+
+##### 2. Drag-and-Drop Reordering (Desktop Mouse HTML5 + Mobile Touch Pointer)
+- Track `draggedIndex: number | null` and `dragOverIndex: number | null` state (plus `ulRef = useRef<HTMLUListElement | null>(null)` and `touchDragStartRef` / `touchDragOverRef` refs for pointer tracking).
+- Each `<li>` row carries `data-tab-row-index={idx}`.
+- **Desktop Mouse HTML5 Drag-and-Drop**:
+  - `draggable={draft.length > 1}` on each `<li>`.
+  - `onDragStart`: if `e.target instanceof HTMLElement && e.target.closest('button, select, option, input')`, call `e.preventDefault()` and return so native interactive controls are never hijacked; otherwise set `draggedIndex(idx)`, `dragOverIndex(idx)`, `e.dataTransfer.effectAllowed = 'move'`, `e.dataTransfer.setData('text/plain', String(idx))`.
+  - `onDragOver`: `e.preventDefault(); e.dataTransfer.dropEffect = 'move';` and set `dragOverIndex(idx)`.
+  - `onDrop`: `e.preventDefault();` if `draggedIndex !== null && draggedIndex !== idx`, call `commitReorder(draggedIndex, idx)`; always clear drag state.
+  - `onDragEnd`: clear drag state (`draggedIndex = null`, `dragOverIndex = null`).
+- **Mobile Touch Pointer Dragging (on the `GripVertical` drag handle only, preserving vertical page scrolling elsewhere on the row)**:
+  - Drag handle element (`<div ... aria-label={`Drag to reorder ${col.name}`} title="Drag to reorder">`) has `touch-none select-none cursor-grab active:cursor-grabbing`.
+  - `onPointerDown`: only handle when `draft.length > 1 && (e.pointerType === 'touch' || e.pointerType === 'pen')` (leaving desktop mouse to native HTML5 drag-and-drop). Call `e.preventDefault()`, capture pointer via `e.currentTarget.setPointerCapture(e.pointerId)`, and initialize `touchDragStartRef.current = idx`, `touchDragOverRef.current = idx`, `setDraggedIndex(idx)`, `setDragOverIndex(idx)`.
+  - `onPointerMove`: when `touchDragStartRef.current !== null` and `ulRef.current` exists, inspect all `[data-tab-row-index]` row elements' `getBoundingClientRect()`, determine the target row index matching `e.clientY` (clamped between `0` and `draft.length - 1`), and update `touchDragOverRef.current` and `setDragOverIndex(targetIdx)`.
+  - `onPointerUp`: release pointer capture safely, commit `commitReorder(fromIdx, toIdx)` if `fromIdx !== toIdx`, and reset refs & drag state.
+  - `onPointerCancel`: release pointer capture safely and reset refs & drag state without reordering.
+- **Drop-Target Visual Feedback**:
+  - Source row being dragged (`draggedIndex === idx`): `opacity-60 border-stone-400 bg-stone-50`.
+  - Hovered drop target (`dragOverIndex === idx && draggedIndex !== null && draggedIndex !== idx`): `ring-2 ring-amber-400 border-amber-400 bg-amber-50/40`.
+
+##### 3. Direct Position `<select>` Dropdown & High-Contrast `ArrowUp` / `ArrowDown` Controls
+- **Left side of every row**:
+  1. Prominent `GripVertical` drag handle (`w-4 h-4`, `p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100`).
+  2. Direct position picker `<select>`:
+     - `aria-label={`Position for ${col.name}`}`
+     - `value={idx}`
+     - `onChange={(e) => commitReorder(idx, Number(e.target.value))}`
+     - Options: `draft.map((_, posIdx) => <option key={posIdx} value={posIdx}>#{posIdx + 1}</option>)`
+     - Styled clearly: `px-2 py-1.5 rounded-xl border border-stone-300 bg-stone-50 hover:bg-white text-xs font-bold text-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-900/15 cursor-pointer shrink-0`.
+  3. Collection icon accent tile (`w-9 h-9 rounded-xl`), collection name, Family/Personal badge, item count, and a subtle `"Hidden"` badge (`bg-stone-200/80 text-stone-600`) when `!showInTabs`.
+- **Right side of every row**:
+  1. Higher-contrast **Move Up** and **Move Down** buttons using `ArrowUp` and `ArrowDown` icons from `lucide-react`:
+     - Clear border & contrast: `bg-white border border-stone-300 text-stone-700 hover:text-stone-950 hover:bg-stone-100 hover:border-stone-400 disabled:opacity-30`.
+     - Explicit `aria-label={`Move ${col.name} up`}` (disabled when `idx === 0`) and `aria-label={`Move ${col.name} down`}` (disabled when `idx === draft.length - 1`).
+     - Notice: buttons are **NOT** disabled during background auto-save so rapid consecutive clicks are never blocked.
+  2. Accessible visibility toggle switch (`role="switch"`, `aria-checked={showInTabs}`, `aria-label={`Show ${col.name} in navigation tabs`}`, also **NOT** disabled during auto-save).
+
+##### 4. Serialized Instant Auto-Save Queue & Error Retry
+- Remove the manual `Save Tab Settings` button; every reorder, position pick, visibility toggle, `Show All`, or `Hide All` action goes through a single helper `commitDraft(nextDraft)`:
+  1. Computes `payload: TabPreferenceInput[] = nextDraft.map((row, idx) => ({ collectionId: row.collection.id, showInTabs: row.showInTabs, sortOrder: idx }))`.
+  2. Updates local state immediately: `setDraft(nextDraft)` and `setError(null)`.
+  3. Invokes `onOptimisticChange?.(payload)` immediately so `Navbar`, `MobileBottomNav`, and the `SettingsPage` sidebar badge update with zero latency.
+  4. Increments `saveVersionRef.current += 1`, stores `latestQueuedPayloadRef.current = payload`, and kicks off `void flushSaveQueue()`.
+- **`flushSaveQueue()` serialization guarantees**:
+  - Uses `isSavingRef` guard so at most **one** `PUT /api/preferences/tabs` request is in flight at any instant.
+  - Loops `while (latestQueuedPayloadRef.current !== null)`: pops the latest queued payload, sends `PUT /api/preferences/tabs`, and coalesces any intermediate interactions that occurred while the prior request was in flight so out-of-order HTTP responses can **never** overwrite newer user order.
+  - Guards all React state updates (`setSaveStatus`, `setError`) behind `isMountedRef.current` so immediately navigating away to a collection tab after reordering completes the in-flight save cleanly without unmount warnings.
+  - On success when no newer payload is queued (`latestQueuedPayloadRef.current === null && saveVersionRef.current === versionAtDispatch`): sets `saveStatus('saved')`, clears `lastFailedPayloadRef.current = null`, and awaits `onSaved()` for server reconciliation.
+  - On failure: stores `lastFailedPayloadRef.current = payloadToSave`; if a newer payload was already queued in the meantime, continues the loop to persist the newer payload; otherwise keeps the user's reordered `draft` intact, sets `saveStatus('error')` and `error` message, and calls `onNotify(message, 'error')`.
+- **Prop synchronization (`useEffect` on `[collections]`)**:
+  - Whenever an auto-save is in flight, queued, or in an error state (`isSavingRef.current || latestQueuedPayloadRef.current !== null || lastFailedPayloadRef.current !== null`), **preserve** the user's local `draft` order and `showInTabs` values (only refreshing collection metadata, dropping deleted collections, and appending newly added ones).
+  - When idle and no error is pending, rebuild draft via `buildInitialDraft(collections)`.
+- **Inline Error Banner & Footer Sync Status**:
+  - Inline `role="alert"` error banner displays the error message alongside a **`Retry Save`** button (`RefreshCw` icon) that re-enqueues the current draft payload via `flushSaveQueue()` without losing the user's order.
+  - Footer status row shows:
+    - `saving`: `<Loader2 className="w-3.5 h-3.5 animate-spin text-stone-600" />` + `Saving...`
+    - `saved`: `<CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />` + `All changes saved`
+    - `error`: `<AlertCircle className="w-3.5 h-3.5 text-rose-600" />` + `Save failed — your order is preserved locally.` + **`Retry Save`** button
+    - `idle`: `Changes save automatically and sync across desktop & mobile.`
+
+#### B. `src/components/SettingsPage.tsx` (MODIFY)
+
+1. Import `TabPreferenceInput` from `../types`.
+2. Update `SETTINGS_TAB_META.tabs.subtitle` to:
+   ```ts
+   subtitle:
+     'Choose which collections appear in your desktop top bar and mobile bottom bar, and drag or pick positions to reorder them.',
+   ```
+3. Extend `SettingsPageProps` with:
+   ```ts
+   onTabPreferencesOptimisticChange?: (tabs: TabPreferenceInput[]) => void;
+   ```
+4. Forward `onOptimisticChange={onTabPreferencesOptimisticChange}` to `<TabPreferencesPanel>` inside the `effectiveTab === 'tabs'` block.
+
+#### C. `src/App.tsx` (MODIFY)
+
+1. Import `TabPreferenceInput` from `./types`.
+2. Define memoized `handleOptimisticTabPreferences`:
+   ```ts
+   const handleOptimisticTabPreferences = useCallback((tabs: TabPreferenceInput[]) => {
+     const prefMap = new Map(tabs.map((t) => [t.collectionId, t]));
+     setCollections((prev) =>
+       prev.map((col) => {
+         const pref = prefMap.get(col.id);
+         if (!pref) return col;
+         return {
+           ...col,
+           showInTabs: pref.showInTabs,
+           tabSortOrder: pref.sortOrder,
+         };
+       })
+     );
+   }, []);
+   ```
+3. Pass `onTabPreferencesOptimisticChange={handleOptimisticTabPreferences}` to `<SettingsPage>` while keeping `onCollectionsChanged={refreshProfileAndCollections}` for post-save reconciliation.
+
+### 11.5 Security & Privacy Invariants (Follow-Up)
+
+- `PUT /api/preferences/tabs` authorization, validation, and Guest read-only (`403`) enforcement remain completely unchanged.
+- `SettingsPage` / `TabPreferencesPanel` continues to render only for authenticated `principal.type === 'user'` sessions.
+- Optimistic state updates in `App.tsx` only modify `showInTabs` and `tabSortOrder` on already-authorized `collections` held in client state and reconcile with the server response on save completion.
+
+### 11.6 Testable Acceptance Criteria (Follow-Up)
+
+1. **`npm run lint`** passes with zero TypeScript errors (`strict: true`).
+2. **`npm test`** passes including all new `reorderList` unit tests in `tests/unit/statusProgress.test.ts` (last→first, first→last, adjacent moves, out-of-bounds/negative/non-integer/NaN no-ops, immutability).
+3. **`npm run build`** succeeds cleanly.
+4. **PostgreSQL Integration Suite** (`TEST_DATABASE_URL=... node --test 'tests/integration/api.integration.mjs'`) passes with zero regressions.
+5. **Desktop Browser Verification (`>= 1280px`)**:
+   - `Settings → Navigation Tabs` displays the **Tab Bar Preview** strip above the collection list, and every row shows a `GripVertical` drag handle, `#1`/`#2`/`#3` position `<select>`, high-contrast `ArrowUp`/`ArrowDown` buttons, and visibility switch.
+   - Changing a collection's position via dropdown (`Books Library` → `#1`), drag-and-drop, or `ArrowUp`/`ArrowDown` immediately updates **both** the **Tab Bar Preview** and the live top **`Navbar`** tabs with zero extra Save click, displays `All changes saved`, and persists across full page reload.
+   - Rapid consecutive clicks coalesce cleanly without out-of-order reversion.
+   - Simulating a failed `PUT /api/preferences/tabs` displays the inline error banner + `Retry Save` button while keeping the user's reordered draft intact; clicking `Retry Save` succeeds and clears the error.
+6. **Mobile Browser Verification (`~390×844`)**:
+   - `Settings → Navigation Tabs` renders cleanly without horizontal overflow; touch-friendly drag handle, position dropdown, arrow buttons, and toggle switches work smoothly, and the fixed `MobileBottomNav` immediately reflects the updated tab order.
+
