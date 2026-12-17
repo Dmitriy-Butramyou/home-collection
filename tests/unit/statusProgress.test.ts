@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildStatusOverview,
   getSecondarySubtitle,
+  reorderList,
   resolveStatusRoles,
   sortCollectionsForTabs,
 } from '../../src/lib/statusProgress';
@@ -419,4 +420,64 @@ describe('statusProgress helpers', () => {
       );
     });
   });
+
+  describe('reorderList', () => {
+    it('moves last item to first position and reorders step-by-step to target order', () => {
+      const initial = ['Board Games', 'Vinyl Records', 'Books Library'];
+      const step1 = reorderList(initial, 2, 0);
+      assert.deepEqual(step1, ['Books Library', 'Board Games', 'Vinyl Records']);
+
+      const step2 = reorderList(step1, 2, 1);
+      assert.deepEqual(step2, ['Books Library', 'Vinyl Records', 'Board Games']);
+
+      // Input arrays are never mutated
+      assert.deepEqual(initial, ['Board Games', 'Vinyl Records', 'Books Library']);
+      assert.deepEqual(step1, ['Books Library', 'Board Games', 'Vinyl Records']);
+    });
+
+    it('moves first item to last position without mutating input', () => {
+      const input = ['A', 'B', 'C'];
+      const result = reorderList(input, 0, 2);
+      assert.deepEqual(result, ['B', 'C', 'A']);
+      assert.deepEqual(input, ['A', 'B', 'C']);
+      assert.notEqual(result, input);
+    });
+
+    it('handles adjacent moves up (1 -> 0) and down (1 -> 2)', () => {
+      const input = ['First', 'Second', 'Third'];
+      assert.deepEqual(reorderList(input, 1, 0), ['Second', 'First', 'Third']);
+      assert.deepEqual(reorderList(input, 1, 2), ['First', 'Third', 'Second']);
+      assert.deepEqual(input, ['First', 'Second', 'Third']);
+    });
+
+    it('returns a new shallow-copied array on no-op and invalid indices', () => {
+      const input = ['A', 'B', 'C'];
+      const cases: Array<[number, number]> = [
+        [1, 1], // same index
+        [-1, 1], // negative fromIndex
+        [0, -2], // negative toIndex
+        [3, 0], // out-of-bounds fromIndex
+        [0, 3], // out-of-bounds toIndex
+        [0.5, 2], // non-integer fromIndex
+        [0, 1.5], // non-integer toIndex
+        [Number.NaN, 1], // NaN fromIndex
+        [0, Number.NaN], // NaN toIndex
+        [Number.POSITIVE_INFINITY, 1], // Infinity fromIndex
+        [0, Number.NEGATIVE_INFINITY], // -Infinity toIndex
+      ];
+
+      for (const [fromIndex, toIndex] of cases) {
+        const res = reorderList(input, fromIndex, toIndex);
+        assert.deepEqual(res, input);
+        assert.notEqual(res, input);
+      }
+
+      const empty: string[] = [];
+      const emptyRes = reorderList(empty, 0, 0);
+      assert.deepEqual(emptyRes, []);
+      assert.notEqual(emptyRes, empty);
+      assert.deepEqual(input, ['A', 'B', 'C']);
+    });
+  });
 });
+

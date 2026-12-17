@@ -18,7 +18,12 @@ import {
   Users,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
-import type { AuthPrincipal, BasicFamily, CollectionSummary } from '../types';
+import type {
+  AuthPrincipal,
+  BasicFamily,
+  CollectionSummary,
+  TabPreferenceInput,
+} from '../types';
 import { AdminUsersModal } from './AdminUsersModal';
 import { FamilyModal } from './FamilyModal';
 import { GuestAccessModal } from './GuestAccessModal';
@@ -33,7 +38,8 @@ export const SETTINGS_TAB_META: Record<SettingsTab, { title: string; subtitle: s
   },
   tabs: {
     title: 'Navigation Tabs',
-    subtitle: 'Choose which collections appear in the desktop top bar and mobile bottom bar, and customize their order.',
+    subtitle:
+      'Choose which collections appear in your desktop top bar and mobile bottom bar, and drag or pick positions to reorder them.',
   },
   families: {
     title: 'Families & Invite Codes',
@@ -60,6 +66,7 @@ interface SettingsPageProps {
   onPrincipalUpdated: (nextPrincipal: AuthPrincipal) => void;
   onFamiliesChanged: () => void;
   onCollectionsChanged?: () => Promise<void> | void;
+  onTabPreferencesOptimisticChange?: (tabs: TabPreferenceInput[]) => void;
   onPendingCountChanged: (nextPendingCount: number) => void;
   onAccountDeleted: () => void;
   onLogout: () => void;
@@ -77,6 +84,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onPrincipalUpdated,
   onFamiliesChanged,
   onCollectionsChanged,
+  onTabPreferencesOptimisticChange,
   onPendingCountChanged,
   onAccountDeleted,
   onLogout,
@@ -623,6 +631,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div className="p-5 sm:p-6 rounded-2xl bg-white border border-stone-200/80 shadow-2xs">
               <TabPreferencesPanel
                 collections={collections}
+                onOptimisticChange={onTabPreferencesOptimisticChange}
                 onSaved={onCollectionsChanged ?? onFamiliesChanged}
                 onNotify={onNotify}
               />
