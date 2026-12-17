@@ -3,6 +3,7 @@ import {
   type CollectionFieldDefinition,
   type StatusColor,
 } from './fieldCatalog';
+import { buildStatusOverview } from './statusProgress';
 import type {
   AuthPrincipal,
   CollectionDetail,
@@ -13,6 +14,7 @@ import type {
   ItemsResponse,
   MemberStatusEntry,
   StatusLabel,
+  TabPreferenceInput,
 } from '../types';
 
 const LOCAL_GUEST_ACTIVE_KEY = 'hc_local_guest_active';
@@ -67,6 +69,7 @@ export interface LocalGuestStoreData {
   pendingMigrationFor: LocalGuestPendingMigration | null;
   collections: LocalStoredCollection[];
   itemsByCollection: Record<string, LocalStoredItem[]>;
+  tabPrefs?: Record<string, { showInTabs: boolean; sortOrder: number }>;
 }
 
 export class LocalGuestError extends Error {
@@ -111,6 +114,7 @@ function emptyStore(): LocalGuestStoreData {
     pendingMigrationFor: null,
     collections: [],
     itemsByCollection: {},
+    tabPrefs: {},
   };
 }
 
@@ -160,6 +164,10 @@ export function readLocalGuestStore(): LocalGuestStoreData {
       itemsByCollection:
         parsed.itemsByCollection && typeof parsed.itemsByCollection === 'object'
           ? parsed.itemsByCollection
+          : {},
+      tabPrefs:
+        parsed.tabPrefs && typeof parsed.tabPrefs === 'object' && !Array.isArray(parsed.tabPrefs)
+          ? parsed.tabPrefs
           : {},
     };
   } catch {
@@ -235,6 +243,9 @@ export function removeMigratedLocalCollection(collectionId: string): void {
   const store = readLocalGuestStore();
   store.collections = store.collections.filter((c) => c.id !== collectionId);
   delete store.itemsByCollection[collectionId];
+  if (store.tabPrefs) {
+    delete store.tabPrefs[collectionId];
+  }
   if (store.collections.length === 0) {
     clearLocalGuestData();
     return;
@@ -273,7 +284,8 @@ function hydrateLocalMemberStatuses(
 
 function toCollectionSummary(
   col: LocalStoredCollection,
-  itemCount: number
+  itemCount: number,
+  pref?: { showInTabs: boolean; sortOrder: number }
 ): CollectionSummary {
   return {
     id: col.id,
@@ -290,6 +302,11 @@ function toCollectionSummary(
     itemCount,
     fieldCount: col.fields.length,
     canEdit: true,
+    showInTabs: pref ? Boolean(pref.showInTabs) : true,
+    tabSortOrder:
+      pref && typeof pref.sortOrder === 'number' && Number.isFinite(pref.sortOrder)
+        ? pref.sortOrder
+        : null,
     createdAt: col.createdAt,
     updatedAt: col.updatedAt,
   };
@@ -446,9 +463,96 @@ function normalizeCollectionPayload(body: Record<string, unknown>, existing?: Lo
 
 export function listLocalCollectionSummaries(): CollectionSummary[] {
   const store = readLocalGuestStore();
+  const tabPrefs = store.tabPrefs || {};
   return store.collections.map((col) =>
-    toCollectionSummary(col, (store.itemsByCollection[col.id] || []).length)
+    toCollectionSummary(col, (store.itemsByCollection[col.id] || []).length, tabPrefs[col.id])
   );
+}
+
+export function saveLocalTabPreferences(rawTabs: unknown): { tabs: TabPreferenceInput[] } {
+  if (!Array.isArray(rawTabs)) {
+    throw new LocalGuestError(400, 'tabs must be an array.');
+  }
+  if (rawTabs.length > 200) {
+    throw new LocalGuestError(400, 'At most 200 tab preferences may be submitted at once.');
+  }
+
+  const seenIds = new Set<string>();
+  const normalized: TabPreferenceInput[] = [];
+
+  for (let i = 0; i < rawTabs.length; i++) {
+    const entry = rawTabs[i];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new LocalGuestError(400, `Invalid tab preference at position ${i + 1}.`);
+    }
+    const obj = entry as Record<string, unknown>;
+    const collectionId = typeof obj.collectionId === 'string' ? obj.collectionId.trim() : '';
+    if (!collectionId) {
+      throw new LocalGuestError(400, `Invalid collectionId at position ${i + 1}.`);
+    }
+    if (seenIds.has(collectionId)) {
+      throw new LocalGuestError(400, `Duplicate collectionId "${collectionId}" in tabs.`);
+    }
+    seenIds.add(collectionId);
+
+    if (typeof obj.showInTabs !== 'boolean') {
+      throw new LocalGuestError(400, `showInTabs must be a boolean at position ${i + 1}.`);
+    }
+
+    let sortOrder: number;
+    if (obj.sortOrder === undefined) {
+      sortOrder = i;
+    } else if (
+      typeof obj.sortOrder === 'number' &&
+      Number.isInteger(obj.sortOrder) &&
+      obj.sortOrder >= 0 &&
+      obj.sortOrder <= 100000
+    ) {
+      sortOrder = obj.sortOrder;
+    } else {
+      throw new LocalGuestError(
+        400,
+        `sortOrder must be an integer between 0 and 100000 at position ${i + 1}.`
+      );
+    }
+
+    normalized.push({
+      collectionId,
+      showInTabs: obj.showInTabs,
+      sortOrder,
+    });
+  }
+
+  const store = readLocalGuestStore();
+  const validIds = new Set(store.collections.map((c) => c.id));
+  for (const tab of normalized) {
+    if (!validIds.has(tab.collectionId)) {
+      throw new LocalGuestError(
+        403,
+        'You do not have access to one or more specified collections.'
+      );
+    }
+  }
+
+  const existingTabPrefs = store.tabPrefs || {};
+  const nextTabPrefs: Record<string, { showInTabs: boolean; sortOrder: number }> = {};
+  for (const colId of validIds) {
+    if (existingTabPrefs[colId]) {
+      nextTabPrefs[colId] = existingTabPrefs[colId];
+    }
+  }
+  for (const tab of normalized) {
+    nextTabPrefs[tab.collectionId] = {
+      showInTabs: tab.showInTabs,
+      sortOrder: tab.sortOrder,
+    };
+  }
+
+  store.tabPrefs = nextTabPrefs;
+  writeLocalGuestStore(store);
+
+  const sortedTabs = [...normalized].sort((a, b) => a.sortOrder - b.sortOrder);
+  return { tabs: sortedTabs };
 }
 
 export function getLocalCollectionDetail(collectionId: string): CollectionDetail {
@@ -505,6 +609,9 @@ export function deleteLocalCollection(collectionId: string): { ok: true } {
   }
   store.collections = store.collections.filter((c) => c.id !== collectionId);
   delete store.itemsByCollection[collectionId];
+  if (store.tabPrefs) {
+    delete store.tabPrefs[collectionId];
+  }
   writeLocalGuestStore(store);
   return { ok: true };
 }
@@ -650,6 +757,15 @@ export function queryLocalItems(
       };
     });
 
+  const statusOverview =
+    col.statusTrackingEnabled && col.statusLabels.length > 0
+      ? buildStatusOverview(
+          allItems,
+          [{ id: LOCAL_GUEST_USER_ID, username: 'local-guest', displayName: 'You' }],
+          col.statusLabels
+        )
+      : undefined;
+
   return {
     items: paged,
     total: filtered.length,
@@ -661,6 +777,7 @@ export function queryLocalItems(
       totalItems: filtered.length,
       currencyFields,
     },
+    ...(statusOverview ? { statusOverview } : {}),
   };
 }
 
@@ -870,6 +987,9 @@ export async function handleLocalGuestRequest<T>(
   }
   if (pathname === '/api/collections' && method === 'POST') {
     return { collection: createLocalCollection(body) } as T;
+  }
+  if (pathname === '/api/preferences/tabs' && method === 'PUT') {
+    return saveLocalTabPreferences(body.tabs) as T;
   }
 
   const colMatch = pathname.match(/^\/api\/collections\/([^/]+)$/);

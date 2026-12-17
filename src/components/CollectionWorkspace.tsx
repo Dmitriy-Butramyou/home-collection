@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -17,6 +17,7 @@ import { apiRequest, ApiError, downloadAuthenticatedFile } from '../lib/api';
 import {
   formatCurrency,
   getAccentStyle,
+  getPrimaryTitleField,
   renderCollectionIcon,
 } from '../lib/collectionUi';
 import type {
@@ -27,19 +28,32 @@ import type {
 } from '../types';
 import { DynamicItemCard } from './DynamicItemCard';
 import { DynamicItemModal } from './DynamicItemModal';
+import { StatusProgressDashboard } from './StatusProgressDashboard';
 
-interface CollectionWorkspaceProps {
+export interface CollectionWorkspaceProps {
   collectionId: string;
+  currentUserId?: string;
   onBack: () => void;
   onOpenCustomize: (collection: CollectionDetail) => void;
+  onItemCountChanged?: () => void;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
   refreshTrigger: number;
 }
 
+function getLocalTodayDateString(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
   collectionId,
+  currentUserId,
   onBack,
   onOpenCustomize,
+  onItemCountChanged,
   onNotify,
   refreshTrigger,
 }) => {
@@ -55,6 +69,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
   const [fieldFilters, setFieldFilters] = useState<Record<string, string>>({});
   const [statusUserId, setStatusUserId] = useState('');
   const [statusLabelId, setStatusLabelId] = useState('');
+  const [activeProgressMemberId, setActiveProgressMemberId] = useState('');
   const [sortBy, setSortBy] = useState('createdAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -70,33 +85,51 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Reset filters when switching collections
+  // Reset filters and active member when switching collections
   useEffect(() => {
+    setItemsData(null);
     setSearchInput('');
     setDebouncedSearch('');
     setFieldFilters({});
     setStatusUserId('');
     setStatusLabelId('');
+    setActiveProgressMemberId('');
     setSortBy('createdAt');
     setSortDir('desc');
   }, [collectionId]);
 
+  const collectionReqIdRef = useRef(0);
+  const itemsReqIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      collectionReqIdRef.current += 1;
+      itemsReqIdRef.current += 1;
+    };
+  }, []);
+
   const loadCollection = useCallback(async () => {
+    const reqId = ++collectionReqIdRef.current;
     setLoadingCol(true);
     setError(null);
     try {
       const res = await apiRequest<{ collection: CollectionDetail }>(
         `/api/collections/${collectionId}`
       );
+      if (reqId !== collectionReqIdRef.current) return;
       setCollection(res.collection);
     } catch (err) {
+      if (reqId !== collectionReqIdRef.current) return;
       setError(err instanceof ApiError ? err.message : 'Failed to load collection.');
     } finally {
-      setLoadingCol(false);
+      if (reqId === collectionReqIdRef.current) {
+        setLoadingCol(false);
+      }
     }
   }, [collectionId]);
 
   const loadItems = useCallback(async () => {
+    const reqId = ++itemsReqIdRef.current;
     setLoadingItems(true);
     try {
       const params = new URLSearchParams();
@@ -113,11 +146,15 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
       const res = await apiRequest<ItemsResponse>(
         `/api/collections/${collectionId}/items?${params.toString()}`
       );
+      if (reqId !== itemsReqIdRef.current) return;
       setItemsData(res);
     } catch (err) {
+      if (reqId !== itemsReqIdRef.current) return;
       onNotify(err instanceof ApiError ? err.message : 'Failed to load items.', 'error');
     } finally {
-      setLoadingItems(false);
+      if (reqId === itemsReqIdRef.current) {
+        setLoadingItems(false);
+      }
     }
   }, [
     collectionId,
@@ -138,12 +175,38 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
     loadItems();
   }, [loadItems, refreshTrigger]);
 
-  const handleUpdateStatus = async (
+  const statusMembers = itemsData?.statusOverview?.members;
+
+  useEffect(() => {
+    if (!statusMembers || statusMembers.length === 0) return;
+    setActiveProgressMemberId((prev) => {
+      if (prev && statusMembers.some((m) => m.userId === prev)) {
+        return prev;
+      }
+      if (currentUserId && statusMembers.some((m) => m.userId === currentUserId)) {
+        return currentUserId;
+      }
+      return statusMembers[0]?.userId ?? '';
+    });
+  }, [collectionId, currentUserId, statusMembers]);
+
+  const resolvedActiveMemberId = useMemo(() => {
+    if (!statusMembers || statusMembers.length === 0) return '';
+    if (activeProgressMemberId && statusMembers.some((m) => m.userId === activeProgressMemberId)) {
+      return activeProgressMemberId;
+    }
+    if (currentUserId && statusMembers.some((m) => m.userId === currentUserId)) {
+      return currentUserId;
+    }
+    return statusMembers[0]?.userId ?? '';
+  }, [statusMembers, activeProgressMemberId, currentUserId]);
+
+  const updateItemStatus = async (
     itemId: string,
     userId: string,
     nextStatusLabelId: string,
     completedAt?: string | null
-  ) => {
+  ): Promise<boolean> => {
     try {
       const res = await apiRequest<{ memberStatuses: MemberStatusEntry[] }>(
         `/api/collections/${collectionId}/items/${itemId}/status`,
@@ -166,8 +229,60 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
       setModalItem((prev) =>
         prev && prev.id === itemId ? { ...prev, memberStatuses: res.memberStatuses } : prev
       );
+      await loadItems();
+      return true;
     } catch (err) {
       onNotify(err instanceof ApiError ? err.message : 'Failed to update status.', 'error');
+      return false;
+    }
+  };
+
+  const handleUpdateStatus = async (
+    itemId: string,
+    userId: string,
+    nextStatusLabelId: string,
+    completedAt?: string | null
+  ) => {
+    await updateItemStatus(itemId, userId, nextStatusLabelId, completedAt);
+  };
+
+  const handleSelectProgressMember = useCallback(
+    (nextUserId: string) => {
+      setActiveProgressMemberId(nextUserId);
+      if (statusLabelId) {
+        setStatusUserId(nextUserId);
+      }
+    },
+    [statusLabelId]
+  );
+
+  const handleSelectQuickFilter = useCallback(
+    (nextLabelId: string) => {
+      if (nextLabelId === '') {
+        setStatusLabelId('');
+        setStatusUserId('');
+      } else {
+        setStatusLabelId(nextLabelId);
+        setStatusUserId(resolvedActiveMemberId);
+      }
+    },
+    [resolvedActiveMemberId]
+  );
+
+  const handleQuickFinish = async (item: CollectionItem, completedLabelId: string) => {
+    if (!collection || !resolvedActiveMemberId) return;
+    const completedLabel = collection.statusLabels.find((l) => l.id === completedLabelId);
+    const completedAt = completedLabel?.tracksCompletionDate ? getLocalTodayDateString() : null;
+
+    const ok = await updateItemStatus(item.id, resolvedActiveMemberId, completedLabelId, completedAt);
+    if (ok) {
+      const titleField = getPrimaryTitleField(collection.fields);
+      const rawTitle =
+        titleField && item.data[titleField.fieldKey]
+          ? String(item.data[titleField.fieldKey]).trim()
+          : '';
+      const itemTitle = rawTitle || 'Item';
+      onNotify(`Marked "${itemTitle}" as ${completedLabel?.label || 'Finished'}.`);
     }
   };
 
@@ -236,6 +351,14 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
     (f) => f.fieldType !== 'image' && f.fieldType !== 'textarea'
   );
   const items = itemsData?.items ?? [];
+
+  const showStatusDashboard = Boolean(
+    collection.id === collectionId &&
+      collection.statusTrackingEnabled &&
+      itemsData?.statusOverview &&
+      itemsData.statusOverview.members.length > 0
+  );
+  const currencyFields = itemsData?.summary.currencyFields ?? [];
 
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
@@ -312,47 +435,71 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
       </div>
 
       {/* Automatic Summary Stats Bar */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="bg-white border border-stone-200/80 rounded-2xl px-4 py-2.5 flex items-baseline gap-2">
-          <span className="text-2xl font-bold text-stone-900">
-            {itemsData?.summary.totalItems ?? collection.itemCount}
-          </span>
-          <span className="text-xs font-medium text-stone-500">
-            {hasActiveFilters && itemsData
-              ? `of ${itemsData.totalUnfiltered} items`
-              : itemsData?.summary.totalItems === 1
-                ? 'item'
-                : 'items'}
-          </span>
-        </div>
-
-        {itemsData?.summary.currencyFields.map((cf) => (
-          <div
-            key={cf.fieldKey}
-            className="bg-white border border-stone-200/80 rounded-2xl px-4 py-2.5 flex items-baseline gap-2.5"
-          >
-            <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
-              Total {cf.label}
-            </span>
-            <span className="text-lg font-bold text-emerald-800">
-              {formatCurrency(cf.total)}
-            </span>
-            {cf.count > 0 && (
-              <span className="text-xs text-stone-400">
-                (avg {formatCurrency(cf.average)})
+      {(!showStatusDashboard || currencyFields.length > 0) && (
+        <div className="flex flex-wrap items-center gap-3">
+          {!showStatusDashboard && (
+            <div className="bg-white border border-stone-200/80 rounded-2xl px-4 py-2.5 flex items-baseline gap-2">
+              <span className="text-2xl font-bold text-stone-900">
+                {itemsData?.summary.totalItems ?? collection.itemCount}
               </span>
-            )}
-          </div>
-        ))}
+              <span className="text-xs font-medium text-stone-500">
+                {hasActiveFilters && itemsData
+                  ? `of ${itemsData.totalUnfiltered} items`
+                  : itemsData?.summary.totalItems === 1
+                    ? 'item'
+                    : 'items'}
+              </span>
+            </div>
+          )}
 
-        {collection.statusTrackingEnabled && collection.trackedMembers.length > 0 && (
-          <div className="bg-white border border-stone-200/80 rounded-2xl px-4 py-2.5 flex items-center gap-2 text-xs text-stone-600">
-            <Users className="w-3.5 h-3.5 text-amber-700" />
-            <span className="font-semibold text-stone-800">{collection.statusTrackerName}:</span>
-            <span>{collection.trackedMembers.map((m) => m.displayName).join(', ')}</span>
-          </div>
-        )}
-      </div>
+          {currencyFields.map((cf) => (
+            <div
+              key={cf.fieldKey}
+              className="bg-white border border-stone-200/80 rounded-2xl px-4 py-2.5 flex items-baseline gap-2.5"
+            >
+              <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+                Total {cf.label}
+              </span>
+              <span className="text-lg font-bold text-emerald-800">
+                {formatCurrency(cf.total)}
+              </span>
+              {cf.count > 0 && (
+                <span className="text-xs text-stone-400">
+                  (avg {formatCurrency(cf.average)})
+                </span>
+              )}
+            </div>
+          ))}
+
+          {!showStatusDashboard &&
+            collection.statusTrackingEnabled &&
+            collection.trackedMembers.length > 0 && (
+              <div className="bg-white border border-stone-200/80 rounded-2xl px-4 py-2.5 flex items-center gap-2 text-xs text-stone-600">
+                <Users className="w-3.5 h-3.5 text-amber-700" />
+                <span className="font-semibold text-stone-800">{collection.statusTrackerName}:</span>
+                <span>{collection.trackedMembers.map((m) => m.displayName).join(', ')}</span>
+              </div>
+            )}
+        </div>
+      )}
+
+      {/* Status Progress Dashboard (status-tracked collections, non-guest) */}
+      {showStatusDashboard && itemsData?.statusOverview && (
+        <StatusProgressDashboard
+          collection={collection}
+          statusOverview={itemsData.statusOverview}
+          activeMemberId={resolvedActiveMemberId}
+          selectedStatusLabelId={statusLabelId}
+          selectedStatusUserId={statusUserId}
+          filteredTotal={itemsData.total}
+          totalUnfiltered={itemsData.totalUnfiltered}
+          hasActiveFilters={hasActiveFilters}
+          onSelectMember={handleSelectProgressMember}
+          onSelectQuickFilter={handleSelectQuickFilter}
+          onOpenItem={(item) => setModalItem(item)}
+          onQuickFinish={handleQuickFinish}
+        />
+      )}
 
       {/* Search, Dynamic Filter Bar, Sort & View Mode */}
       <div className="bg-white border border-stone-200/90 rounded-2xl p-4 space-y-3 shadow-xs">
@@ -486,7 +633,13 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
                 <>
                   <select
                     value={statusUserId}
-                    onChange={(e) => setStatusUserId(e.target.value)}
+                    onChange={(e) => {
+                      const nextUserId = e.target.value;
+                      setStatusUserId(nextUserId);
+                      if (nextUserId) {
+                        setActiveProgressMemberId(nextUserId);
+                      }
+                    }}
                     className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium cursor-pointer focus:outline-none ${
                       statusUserId
                         ? 'bg-amber-900 text-white border-amber-900'
@@ -614,6 +767,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
             if (isNew) {
               setModalItem(undefined);
               onNotify('Item added.');
+              onItemCountChanged?.();
             } else {
               setModalItem(savedItem);
               onNotify('Item updated.');
@@ -623,6 +777,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
           onDeleted={() => {
             setModalItem(undefined);
             onNotify('Item deleted.');
+            onItemCountChanged?.();
             loadItems();
           }}
           onUpdateStatus={handleUpdateStatus}
