@@ -751,5 +751,126 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
       aliceSharedAfter.data.items.some((i) => i.data.name === 'Shared Contribution From Bobby'),
       'Item added to another owner shared collection survives departing member deletion'
     );
+
+    // 14. Volume-backed external cover caching: local-first delivery, fallback when missing,
+    // Guest privacy on hidden image fields, and orphan cache cleanup on delete
+    const cryptoMod = await import('node:crypto');
+    const coverColRes = await api(baseUrl, '/api/collections', {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        name: 'Cached Covers Test',
+        fields: [
+          { fieldKey: 'name', catalogKey: 'name', label: 'Title', fieldType: 'text', isRequired: true, showOnCard: true, isFilterable: false, hiddenFromGuests: false },
+          { fieldKey: 'cover', catalogKey: 'cover', label: 'Cover', fieldType: 'image', isRequired: false, showOnCard: true, isFilterable: false, hiddenFromGuests: false },
+          { fieldKey: 'secret_photo', catalogKey: null, label: 'Receipt Photo', fieldType: 'image', isRequired: false, showOnCard: false, isFilterable: false, hiddenFromGuests: true },
+        ],
+      },
+    });
+    assert.equal(coverColRes.status, 201);
+    const coverColId = coverColRes.data.collection.id;
+
+    const extCoverUrl = 'https://covers.example.invalid/book-cover-1.jpg';
+    const extSecretUrl = 'https://covers.example.invalid/receipt-secret.jpg';
+    const coverHash = cryptoMod.createHash('sha256').update(extCoverUrl, 'utf8').digest('hex').slice(0, 32);
+    const secretHash = cryptoMod.createHash('sha256').update(extSecretUrl, 'utf8').digest('hex').slice(0, 32);
+
+    // Pre-populate cached WebP files in the volume directory (simulating completed first download)
+    const cacheDir = path.join(tempUploadsDir, coverColId, 'cache');
+    fs.mkdirSync(cacheDir, { recursive: true });
+    // Copy an existing valid WebP from Alice's earlier upload or write a minimal WebP header
+    const minimalWebp = Buffer.from('524946461a000000574542505650384c0d0000002f00000010071011118888fe0700', 'hex');
+    const cachedCoverPath = path.join(cacheDir, `${coverHash}.webp`);
+    const cachedSecretPath = path.join(cacheDir, `${secretHash}.webp`);
+    fs.writeFileSync(cachedCoverPath, minimalWebp);
+    fs.writeFileSync(cachedSecretPath, minimalWebp);
+
+    const cachedItem1 = await api(baseUrl, `/api/collections/${coverColId}/items`, {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        data: {
+          name: 'Cached Cover Book 1',
+          cover: extCoverUrl,
+          secret_photo: extSecretUrl,
+        },
+      },
+    });
+    assert.equal(cachedItem1.status, 201);
+    assert.equal(cachedItem1.data.item.data.cover, extCoverUrl, 'Original external URL preserved in DB');
+    assert.equal(
+      cachedItem1.data.item.localImages?.cover,
+      `/uploads/${coverColId}/cache/${coverHash}.webp`,
+      'Local cached cover returned on item create'
+    );
+
+    // Serve cached cover directly from volume
+    const servedCached = await fetch(`${baseUrl}/uploads/${coverColId}/cache/${coverHash}.webp`);
+    assert.equal(servedCached.status, 200);
+    assert.equal(servedCached.headers.get('content-type'), 'image/webp');
+
+    // Invalid cache filename rejected (path traversal / non-hex)
+    const badCacheReq = await fetch(`${baseUrl}/uploads/${coverColId}/cache/not-valid.webp`);
+    assert.equal(badCacheReq.status, 400);
+
+    // Guest access to this collection sees localImages.cover, NEVER localImages.secret_photo
+    const coverGuestCreate = await api(baseUrl, '/api/guests', {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        username: 'cover_guest',
+        displayName: 'Cover Guest',
+        password: 'guestpassword123',
+        collectionIds: [coverColId],
+      },
+    });
+    assert.equal(coverGuestCreate.status, 201);
+    const coverGuestLogin = await api(baseUrl, '/api/auth/guest-login', {
+      method: 'POST',
+      body: { username: 'cover_guest', password: 'guestpassword123' },
+    });
+    assert.equal(coverGuestLogin.status, 200);
+    const coverGuestItems = await api(baseUrl, `/api/collections/${coverColId}/items`, {
+      token: coverGuestLogin.data.token,
+    });
+    assert.equal(coverGuestItems.status, 200);
+    assert.equal(
+      coverGuestItems.data.items[0].localImages?.cover,
+      `/uploads/${coverColId}/cache/${coverHash}.webp`
+    );
+    assert.equal(
+      coverGuestItems.data.items[0].localImages?.secret_photo,
+      undefined,
+      'Hidden image fields never appear in Guest localImages'
+    );
+
+    // Second item sharing the same external URL keeps cached file alive when first item is deleted
+    const cachedItem2 = await api(baseUrl, `/api/collections/${coverColId}/items`, {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        data: {
+          name: 'Cached Cover Book 2',
+          cover: extCoverUrl,
+        },
+      },
+    });
+    assert.equal(cachedItem2.status, 201);
+
+    await api(baseUrl, `/api/collections/${coverColId}/items/${cachedItem1.data.item.id}`, {
+      method: 'DELETE',
+      token: tokenA,
+    });
+    assert.equal(fs.existsSync(cachedCoverPath), true, 'Shared cached cover kept while still referenced');
+    assert.equal(fs.existsSync(cachedSecretPath), false, 'Unreferenced cached cover cleaned up on item delete');
+
+    // When cached file is removed from volume, GET falls back to external URL (omits localImages.cover)
+    fs.unlinkSync(cachedCoverPath);
+    const fallbackList = await api(baseUrl, `/api/collections/${coverColId}/items`, {
+      token: tokenA,
+    });
+    assert.equal(fallbackList.status, 200);
+    assert.equal(fallbackList.data.items[0].data.cover, extCoverUrl);
+    assert.equal(fallbackList.data.items[0].localImages?.cover, undefined);
   });
 });

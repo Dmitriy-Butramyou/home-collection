@@ -9,8 +9,10 @@ import {
   generateSessionToken,
   hashPassword,
   hashSessionToken,
+  isSafeCacheFilename,
   isSafeCoverUrl,
   isSafeMediaFilename,
+  normalizeExternalCoverUrl,
   resolveConfinedPath,
   verifyPassword,
   verifyPasswordWithStatus,
@@ -102,6 +104,20 @@ describe('security helpers', () => {
     assert.equal(isSafeMediaFilename('abc-123_def.webp'), true);
     assert.equal(isSafeMediaFilename('../evil.webp'), false);
     assert.equal(isSafeMediaFilename('image.png'), false);
+
+    assert.equal(isSafeCacheFilename('0123456789abcdef0123456789abcdef.webp'), true);
+    assert.equal(isSafeCacheFilename('0123456789abcdef.webp'), false);
+    assert.equal(isSafeCacheFilename('../0123456789abcdef0123456789abcdef.webp'), false);
+
+    assert.equal(
+      normalizeExternalCoverUrl('  //cdn.example.com/cover.jpg  '),
+      'https://cdn.example.com/cover.jpg'
+    );
+    assert.equal(
+      normalizeExternalCoverUrl('/uploads/11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222.webp'),
+      null
+    );
+    assert.equal(normalizeExternalCoverUrl('http://127.0.0.1/a.jpg'), null);
   });
 
   it('neutralizes CSV formula injection and escapes commas/quotes', () => {

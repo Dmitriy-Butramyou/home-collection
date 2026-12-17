@@ -18,6 +18,7 @@ import {
   renderCollectionIcon,
 } from '../lib/collectionUi';
 import type { CollectionDetail, CollectionField, CollectionItem } from '../types';
+import { CoverImage } from './CoverImage';
 import { ImageFieldInput } from './ImageFieldInput';
 import { MemberStatusTrackers } from './MemberStatusTrackers';
 
@@ -85,6 +86,11 @@ export const DynamicItemModal: React.FC<DynamicItemModalProps> = ({
     !isCreate && coverField && typeof item?.data?.[coverField.fieldKey] === 'string'
       ? String(item.data[coverField.fieldKey])
       : '';
+
+  const localCoverUrl =
+    !isCreate && coverField && item?.localImages?.[coverField.fieldKey]
+      ? item.localImages[coverField.fieldKey]
+      : undefined;
 
   const setFieldValue = (key: string, val: string | boolean) => {
     setFormData((prev) => ({ ...prev, [key]: val }));
@@ -189,6 +195,13 @@ export const DynamicItemModal: React.FC<DynamicItemModalProps> = ({
           <ImageFieldInput
             collectionId={collection.id}
             value={strVal}
+            localPreviewUrl={
+              item &&
+              typeof item.data?.[field.fieldKey] === 'string' &&
+              strVal.trim() === String(item.data[field.fieldKey]).trim()
+                ? item.localImages?.[field.fieldKey]
+                : undefined
+            }
             onChange={(url) => setFieldValue(field.fieldKey, url)}
           />
         ) : field.fieldType === 'textarea' ? (
@@ -329,11 +342,11 @@ export const DynamicItemModal: React.FC<DynamicItemModalProps> = ({
               <div className="flex flex-col sm:flex-row gap-5">
                 {coverField && (
                   <div className="w-full sm:w-48 h-60 sm:h-64 rounded-2xl overflow-hidden bg-stone-50 border border-stone-200/80 p-3 shrink-0 flex items-center justify-center">
-                    {coverUrl ? (
-                      <img
-                        src={coverUrl}
+                    {localCoverUrl || coverUrl ? (
+                      <CoverImage
+                        localSrc={localCoverUrl}
+                        fallbackSrc={coverUrl}
                         alt={displayTitle}
-                        referrerPolicy="no-referrer"
                         className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg shadow-sm"
                       />
                     ) : (
@@ -401,15 +414,16 @@ export const DynamicItemModal: React.FC<DynamicItemModalProps> = ({
                 .map((field) => {
                   const url = item?.data?.[field.fieldKey];
                   if (!url || typeof url !== 'string') return null;
+                  const localUrl = item?.localImages?.[field.fieldKey];
                   return (
                     <div key={field.fieldKey} className="space-y-1.5">
                       <p className="text-xs font-bold uppercase tracking-wider text-stone-500">
                         {field.label}
                       </p>
-                      <img
-                        src={url}
+                      <CoverImage
+                        localSrc={localUrl}
+                        fallbackSrc={url}
                         alt={field.label}
-                        referrerPolicy="no-referrer"
                         className="max-h-64 rounded-2xl border border-stone-200 object-contain bg-stone-50"
                       />
                     </div>

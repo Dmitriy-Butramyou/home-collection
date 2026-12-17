@@ -353,6 +353,21 @@ export function isSafeCoverUrl(
 }
 
 /**
+ * Normalize and validate an external HTTP(S) cover URL.
+ * Returns the normalized URL string (with `https:` prepended for protocol-relative URLs),
+ * or null if empty, a local `/uploads/...` path, a `data:` URI, or an unsafe/blocked URL.
+ */
+export function normalizeExternalCoverUrl(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (!isSafeCoverUrl(trimmed, { allowDataImage: false, allowLocalUploadPath: false })) {
+    return null;
+  }
+  return trimmed.startsWith('//') ? `https:${trimmed}` : trimmed;
+}
+
+/**
  * Decode a validated base64 data:image/* URI into a Buffer with strict size limits.
  */
 export function decodeSafeDataImageUri(rawUrl: string, maxBytes = 10 * 1024 * 1024): Buffer | null {
@@ -377,6 +392,7 @@ export function decodeSafeDataImageUri(rawUrl: string, maxBytes = 10 * 1024 * 10
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_MEDIA_ID_REGEX = /^[A-Za-z0-9_-]{1,128}$/;
 const SAFE_MEDIA_FILENAME_REGEX = /^[A-Za-z0-9_-]{1,128}\.webp$/;
+const SAFE_CACHE_FILENAME_REGEX = /^[0-9a-f]{32}\.webp$/;
 
 export function isUuid(value: string): boolean {
   return typeof value === 'string' && UUID_REGEX.test(value);
@@ -388,6 +404,10 @@ export function isSafeMediaId(id: string): boolean {
 
 export function isSafeMediaFilename(filename: string): boolean {
   return typeof filename === 'string' && SAFE_MEDIA_FILENAME_REGEX.test(filename);
+}
+
+export function isSafeCacheFilename(filename: string): boolean {
+  return typeof filename === 'string' && SAFE_CACHE_FILENAME_REGEX.test(filename);
 }
 
 /**

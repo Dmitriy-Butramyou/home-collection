@@ -19,6 +19,22 @@ export function getUploadsDir(): string {
 }
 
 /**
+ * Ensure the configured uploads/covers volume directory exists and is writable.
+ * Never throws so the server can still start and fall back to external links if a volume is temporarily unavailable.
+ */
+export async function ensureUploadsDirAccessible(): Promise<{ dir: string; writable: boolean }> {
+  const dir = getUploadsDir();
+  try {
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.access(dir, fs.constants.R_OK | fs.constants.W_OK);
+    return { dir, writable: true };
+  } catch (err) {
+    console.warn('[Uploads] Storage directory is not accessible/writable:', dir, err);
+    return { dir, writable: false };
+  }
+}
+
+/**
  * Decode a base64 image data URI, verify & convert to max-1000px WebP via sharp,
  * and write to `uploads/<collectionId>/<uuid>.webp` with strict path confinement.
  */

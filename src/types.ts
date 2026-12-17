@@ -139,6 +139,7 @@ export interface CollectionItem {
   id: string;
   collectionId: string;
   data: Record<string, unknown>;
+  localImages?: Record<string, string>;
   memberStatuses: MemberStatusEntry[];
   createdBy: string;
   createdAt: string;
