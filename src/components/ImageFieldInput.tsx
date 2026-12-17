@@ -3,10 +3,12 @@ import { Camera, ImageIcon, Link2, Loader2, Trash2, Upload } from 'lucide-react'
 import { apiRequest, ApiError } from '../lib/api';
 import { compressImageFileToDataUrl } from '../lib/imageUpload';
 import { isLocalGuestSessionActive } from '../lib/localGuestStore';
+import { CoverImage } from './CoverImage';
 
 interface ImageFieldInputProps {
   collectionId: string;
   value: string;
+  localPreviewUrl?: string;
   onChange: (nextUrl: string) => void;
   disabled?: boolean;
 }
@@ -14,6 +16,7 @@ interface ImageFieldInputProps {
 export const ImageFieldInput: React.FC<ImageFieldInputProps> = ({
   collectionId,
   value,
+  localPreviewUrl,
   onChange,
   disabled = false,
 }) => {
@@ -59,10 +62,10 @@ export const ImageFieldInput: React.FC<ImageFieldInputProps> = ({
         <div className="w-24 h-28 rounded-xl border border-stone-200 bg-stone-50 p-1.5 overflow-hidden shrink-0 flex items-center justify-center relative">
           {value ? (
             <>
-              <img
-                src={value}
+              <CoverImage
+                localSrc={localPreviewUrl}
+                fallbackSrc={value}
                 alt="Item preview"
-                referrerPolicy="no-referrer"
                 className="max-w-full max-h-full w-auto h-auto object-contain rounded-md"
               />
               {!disabled && (

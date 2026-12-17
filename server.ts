@@ -3,6 +3,7 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import path from 'path';
 import { closePool } from './src/lib/db';
 import { runMigrations } from './src/lib/migrate';
+import { ensureUploadsDirAccessible } from './src/lib/uploads';
 import {
   enforceGuestReadOnly,
   registerAuthRoutes,
@@ -70,6 +71,11 @@ async function startServer(): Promise<void> {
   } catch (err) {
     console.error('[DB] Failed to run migrations on startup:', err);
     process.exit(1);
+  }
+
+  const uploadsStatus = await ensureUploadsDirAccessible();
+  if (uploadsStatus.writable) {
+    console.log(`[Uploads] Volume storage ready at ${uploadsStatus.dir}`);
   }
 
   startSessionPruneTimer();

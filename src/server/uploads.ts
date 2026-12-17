@@ -1,6 +1,11 @@
 import fs from 'fs';
 import type { Express, Request, Response } from 'express';
-import { isSafeMediaFilename, isUuid, resolveConfinedPath } from '../lib/security';
+import {
+  isSafeCacheFilename,
+  isSafeMediaFilename,
+  isUuid,
+  resolveConfinedPath,
+} from '../lib/security';
 import { getUploadsDir, saveUploadedImage } from '../lib/uploads';
 import { requireUser, type UserPrincipal } from './auth';
 import { assertCanModifyCollection, HttpError } from './collections';
@@ -35,6 +40,30 @@ export function registerUploadRoutes(app: Express): void {
       const message = err instanceof Error ? err.message : 'Failed to upload image.';
       res.status(400).json({ error: message });
     }
+  });
+
+  // GET /uploads/:collectionId/cache/:filename
+  app.get('/uploads/:collectionId/cache/:filename', (req: Request, res: Response) => {
+    const { collectionId, filename } = req.params;
+    if (!isUuid(collectionId) || !isSafeCacheFilename(filename)) {
+      res.status(400).json({ error: 'Invalid cached cover path.' });
+      return;
+    }
+
+    const confinedPath = resolveConfinedPath(getUploadsDir(), collectionId, 'cache', filename);
+    if (!confinedPath) {
+      res.status(400).json({ error: 'Invalid cached cover path.' });
+      return;
+    }
+
+    if (!fs.existsSync(confinedPath)) {
+      res.status(404).json({ error: 'Cached cover not found.' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'image/webp');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(confinedPath);
   });
 
   // GET /uploads/:collectionId/:filename

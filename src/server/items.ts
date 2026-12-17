@@ -1,7 +1,13 @@
 import type { Express, Request, Response } from 'express';
+import {
+  cacheExternalCoverWithBudget,
+  deleteCachedCoverByUrl,
+  enqueueExternalCoverCache,
+  getExistingCachedCoverUrl,
+} from '../lib/coverCache';
 import { query } from '../lib/db';
 import { sanitizeItemForGuest, validateItemDataAgainstFields } from '../lib/fieldCatalog';
-import { escapeCsvCell, isSafeCoverUrl, isUuid } from '../lib/security';
+import { escapeCsvCell, isSafeCoverUrl, isUuid, normalizeExternalCoverUrl } from '../lib/security';
 import { deleteLocalUploadByUrl, parseLocalUploadUrl } from '../lib/uploads';
 import { requireAuth, requireUser, type UserPrincipal } from './auth';
 import {
@@ -49,6 +55,7 @@ export interface CollectionItemDto {
   id: string;
   collectionId: string;
   data: Record<string, unknown>;
+  localImages?: Record<string, string>;
   memberStatuses: MemberStatusEntryDto[];
   createdBy: string;
   createdAt: string;
@@ -106,6 +113,91 @@ function collectLocalUploadUrls(
     }
   }
   return urls;
+}
+
+function collectExternalImageUrls(
+  data: Record<string, unknown> | null | undefined,
+  fields: CollectionFieldDto[]
+): Set<string> {
+  const urls = new Set<string>();
+  if (!data) return urls;
+  const imageKeys = new Set(fields.filter((f) => f.fieldType === 'image').map((f) => f.fieldKey));
+  for (const [k, v] of Object.entries(data)) {
+    if (imageKeys.size === 0 || imageKeys.has(k)) {
+      const normalized = normalizeExternalCoverUrl(v);
+      if (normalized) {
+        urls.add(normalized);
+      }
+    }
+  }
+  return urls;
+}
+
+/**
+ * Resolve locally cached cover paths for visible image fields on an item.
+ * Only inspects `visibleFields` so Guests never trigger caching or receive metadata for hidden fields.
+ */
+async function resolveItemLocalImages(
+  collectionId: string,
+  data: Record<string, unknown>,
+  visibleFields: CollectionFieldDto[],
+  mode: 'background' | 'eager'
+): Promise<Record<string, string>> {
+  const localImages: Record<string, string> = {};
+  const imageFields = visibleFields.filter((f) => f.fieldType === 'image');
+  if (imageFields.length === 0) return localImages;
+
+  await Promise.all(
+    imageFields.map(async (field) => {
+      const normalized = normalizeExternalCoverUrl(data[field.fieldKey]);
+      if (!normalized) return;
+
+      if (mode === 'eager') {
+        const cachedUrl = await cacheExternalCoverWithBudget(collectionId, normalized, 4_000);
+        if (cachedUrl) {
+          localImages[field.fieldKey] = cachedUrl;
+        }
+      } else {
+        const existingUrl = await getExistingCachedCoverUrl(collectionId, normalized);
+        if (existingUrl) {
+          localImages[field.fieldKey] = existingUrl;
+        } else {
+          enqueueExternalCoverCache(collectionId, normalized);
+        }
+      }
+    })
+  );
+
+  return localImages;
+}
+
+/**
+ * Delete cached external cover files that are no longer referenced by any item in the collection.
+ */
+async function cleanupUnreferencedCachedCovers(
+  collectionId: string,
+  candidateUrls: Set<string>,
+  fields: CollectionFieldDto[]
+): Promise<void> {
+  if (candidateUrls.size === 0) return;
+
+  const remainingRes = await query<{ data: Record<string, unknown> }>(
+    'SELECT data FROM collection_items WHERE collection_id = $1',
+    [collectionId]
+  );
+
+  const stillReferenced = new Set<string>();
+  for (const row of remainingRes.rows) {
+    for (const url of collectExternalImageUrls(row.data, fields)) {
+      stillReferenced.add(url);
+    }
+  }
+
+  for (const url of candidateUrls) {
+    if (!stillReferenced.has(url)) {
+      await deleteCachedCoverByUrl(collectionId, url);
+    }
+  }
 }
 
 function matchesSearchQuery(
@@ -344,8 +436,20 @@ export function registerItemRoutes(app: Express): void {
       const start = (page - 1) * pageSize;
       const paginated = filtered.slice(start, start + pageSize);
 
+      const itemsWithLocalImages = await Promise.all(
+        paginated.map(async (item) => {
+          const localImages = await resolveItemLocalImages(
+            collection.id,
+            item.data,
+            visibleFields,
+            'background'
+          );
+          return Object.keys(localImages).length > 0 ? { ...item, localImages } : item;
+        })
+      );
+
       res.json({
-        items: paginated,
+        items: itemsWithLocalImages,
         total,
         totalUnfiltered: allHydrated.length,
         page,
@@ -397,11 +501,14 @@ export function registerItemRoutes(app: Express): void {
       );
 
       const row = inserted.rows[0];
+      const localImages = await resolveItemLocalImages(collection.id, row.data, fields, 'eager');
+
       res.status(201).json({
         item: {
           id: row.id,
           collectionId: row.collection_id,
           data: row.data,
+          ...(Object.keys(localImages).length > 0 ? { localImages } : {}),
           memberStatuses: hydrateMemberStatuses(row.id, trackedMembers, statusLabels, new Map()),
           createdBy: row.created_by,
           createdAt: row.created_at.toISOString(),
@@ -474,6 +581,17 @@ export function registerItemRoutes(app: Express): void {
         }
       }
 
+      // Clean up orphaned cached external covers that were replaced or removed
+      const oldExternalUrls = collectExternalImageUrls(existing.data, fields);
+      const newExternalUrls = collectExternalImageUrls(validation.data, fields);
+      const removedExternalUrls = new Set<string>();
+      for (const oldUrl of oldExternalUrls) {
+        if (!newExternalUrls.has(oldUrl)) {
+          removedExternalUrls.add(oldUrl);
+        }
+      }
+      await cleanupUnreferencedCachedCovers(collection.id, removedExternalUrls, fields);
+
       const statusesRes = await query<ItemMemberStatusRow>(
         'SELECT item_id, user_id, status_label_id, completed_at, updated_at FROM item_member_statuses WHERE item_id = $1',
         [itemId]
@@ -481,11 +599,14 @@ export function registerItemRoutes(app: Express): void {
       const statusMap = new Map(statusesRes.rows.map((s) => [`${s.item_id}:${s.user_id}`, s]));
 
       const row = updatedRes.rows[0];
+      const localImages = await resolveItemLocalImages(collection.id, row.data, fields, 'eager');
+
       res.json({
         item: {
           id: row.id,
           collectionId: row.collection_id,
           data: row.data,
+          ...(Object.keys(localImages).length > 0 ? { localImages } : {}),
           memberStatuses: hydrateMemberStatuses(row.id, trackedMembers, statusLabels, statusMap),
           createdBy: row.created_by,
           createdAt: row.created_at.toISOString(),
@@ -636,6 +757,9 @@ export function registerItemRoutes(app: Express): void {
         for (const url of localUrls) {
           await deleteLocalUploadByUrl(url);
         }
+
+        const externalUrls = collectExternalImageUrls(deleted.rows[0].data, fields);
+        await cleanupUnreferencedCachedCovers(collection.id, externalUrls, fields);
 
         res.json({ ok: true });
       } catch (err) {

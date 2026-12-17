@@ -8,6 +8,7 @@ import {
   renderCollectionIcon,
 } from '../lib/collectionUi';
 import type { CollectionDetail, CollectionItem } from '../types';
+import { CoverImage } from './CoverImage';
 import { MemberStatusTrackers } from './MemberStatusTrackers';
 
 interface DynamicItemCardProps {
@@ -44,6 +45,11 @@ export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
       ? String(item.data[coverField.fieldKey])
       : '';
 
+  const localCoverUrl =
+    coverField && item.localImages?.[coverField.fieldKey]
+      ? item.localImages[coverField.fieldKey]
+      : undefined;
+
   const cardFields = collection.fields.filter(
     (f) =>
       f.showOnCard &&
@@ -71,11 +77,11 @@ export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
       >
         {coverField && (
           <div className="w-14 h-18 rounded-xl overflow-hidden bg-stone-50 border border-stone-200/60 p-1 shrink-0 flex items-center justify-center">
-            {coverUrl ? (
-              <img
-                src={coverUrl}
+            {localCoverUrl || coverUrl ? (
+              <CoverImage
+                localSrc={localCoverUrl}
+                fallbackSrc={coverUrl}
                 alt={titleText}
-                referrerPolicy="no-referrer"
                 loading="lazy"
                 className="max-w-full max-h-full w-auto h-auto object-contain rounded-md"
               />
@@ -138,11 +144,11 @@ export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
     >
       {coverField && (
         <div className="aspect-[4/5] bg-stone-50/90 p-2.5 sm:p-3 relative overflow-hidden flex items-center justify-center border-b border-stone-100">
-          {coverUrl ? (
-            <img
-              src={coverUrl}
+          {localCoverUrl || coverUrl ? (
+            <CoverImage
+              localSrc={localCoverUrl}
+              fallbackSrc={coverUrl}
               alt={titleText}
-              referrerPolicy="no-referrer"
               loading="lazy"
               className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg shadow-sm group-hover:scale-[1.03] transition-transform duration-300"
             />

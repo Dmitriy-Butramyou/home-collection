@@ -18,6 +18,7 @@ Home Collection is a customizable, multi-family collections platform backed by *
   - `fieldCatalog.ts` — Browser- and server-safe 23-field standard catalog, starter presets, `validateItemDataAgainstFields`, and `sanitizeItemForGuest`.
   - `security.ts` — PBKDF2-HMAC-SHA512 (210k iterations) password hashing, SHA-256 session token hashing, rate limiting, `isSafeCoverUrl`, confined path resolution (`resolveConfinedPath`), and CSV formula escaping.
   - `uploads.ts` — Local WebP optimization (`sharp`, max 1000px) and cleanup helpers.
+  - `coverCache.ts` — SSRF-hardened server-side external cover downloader and volume WebP cache (`UPLOADS_DIR/<collectionId>/cache/<sha256-32hex>.webp`).
   - `db.ts` — PostgreSQL `pg` pool (`query`, `withTransaction`).
   - `migrate.ts` — Ordered SQL migration runner tracking applied migrations in `schema_migrations`.
 - **Backend (`server.ts`, `src/server/`)**: Node.js 22, Express 4 TypeScript server bundled into `dist/server.cjs` via `esbuild`.
@@ -73,7 +74,7 @@ Home Collection is a customizable, multi-family collections platform backed by *
 2. **Guest data & search-oracle protection**: Every Guest response strips fields with `hidden_from_guests = true`, strips unknown keys, strips `memberStatuses`/`trackedMembers`, and restricts search/filter matching strictly to visible fields.
 3. **Hashed session tokens**: Raw Bearer session tokens are never stored in PostgreSQL—only `SHA-256(token)` is persisted in `sessions.token_hash`.
 4. **Confined uploads**: All local upload reads/writes/deletes validate UUIDs/filenames and enforce `resolveConfinedPath(getUploadsDir(), ...)`.
-5. **No external image proxy**: No server-side external image proxy exists; external image URLs are validated syntactically with `isSafeCoverUrl` and rendered client-side with `referrerPolicy="no-referrer"`.
+5. **SSRF-hardened external cover caching**: External cover URLs are validated syntactically with `isSafeCoverUrl` and cached into `UPLOADS_DIR/<collectionId>/cache/<sha256-32hex>.webp` via `src/lib/coverCache.ts` with mandatory DNS-to-public-IP verification (`isPrivateOrReservedIp`), manual redirect re-validation (max 3 hops), 10s timeout, 10 MB byte cap, and `sharp` WebP transcoding. Uncached or failed covers fall back client-side to the original external URL with `referrerPolicy="no-referrer"`.
 6. **Role & approval guards**: Enforce `requireAuth`, `requireUser`, and `requireAdmin` consistently across routes, and always verify collection/family authorization via `assertCanReadCollection` / `assertCanModifyCollection`.
 7. **CSV safety**: All CSV exports must escape formula-injection prefixes via `src/lib/security.ts`.
 
