@@ -6,9 +6,15 @@ import {
   getExistingCachedCoverUrl,
 } from '../lib/coverCache';
 import { query } from '../lib/db';
-import { sanitizeItemForGuest, validateItemDataAgainstFields } from '../lib/fieldCatalog';
+import {
+  sanitizeItemForGuest,
+  validateItemDataAgainstFields,
+  type StatusColor,
+} from '../lib/fieldCatalog';
 import { escapeCsvCell, isSafeCoverUrl, isUuid, normalizeExternalCoverUrl } from '../lib/security';
+import { buildStatusOverview } from '../lib/statusProgress';
 import { deleteLocalUploadByUrl, parseLocalUploadUrl } from '../lib/uploads';
+import type { CollectionStatusOverview } from '../types';
 import { requireAuth, requireUser, type UserPrincipal } from './auth';
 import {
   HttpError,
@@ -45,7 +51,7 @@ export interface MemberStatusEntryDto {
   displayName: string;
   statusLabelId: string | null;
   statusLabel: string | null;
-  statusColor: string;
+  statusColor: StatusColor;
   tracksCompletionDate: boolean;
   completedAt: string | null;
   updatedAt: string | null;
@@ -436,17 +442,42 @@ export function registerItemRoutes(app: Express): void {
       const start = (page - 1) * pageSize;
       const paginated = filtered.slice(start, start + pageSize);
 
-      const itemsWithLocalImages = await Promise.all(
-        paginated.map(async (item) => {
-          const localImages = await resolveItemLocalImages(
-            collection.id,
-            item.data,
-            visibleFields,
-            'background'
-          );
-          return Object.keys(localImages).length > 0 ? { ...item, localImages } : item;
-        })
-      );
+      const localImagesCache = new Map<string, Promise<Record<string, string>>>();
+      const getLocalImagesForItem = (item: CollectionItemDto): Promise<Record<string, string>> => {
+        let promise = localImagesCache.get(item.id);
+        if (!promise) {
+          promise = resolveItemLocalImages(collection.id, item.data, visibleFields, 'background');
+          localImagesCache.set(item.id, promise);
+        }
+        return promise;
+      };
+
+      const attachLocalImages = async (item: CollectionItemDto): Promise<CollectionItemDto> => {
+        const localImages = await getLocalImagesForItem(item);
+        return Object.keys(localImages).length > 0 ? { ...item, localImages } : item;
+      };
+
+      const itemsWithLocalImages = await Promise.all(paginated.map(attachLocalImages));
+
+      let statusOverview: CollectionStatusOverview | undefined;
+      if (
+        !isGuest &&
+        collection.status_tracking_enabled &&
+        statusLabels.length > 0 &&
+        trackedMembers.length > 0
+      ) {
+        const rawOverview = buildStatusOverview(allHydrated, trackedMembers, statusLabels);
+        const hydratedMembers = await Promise.all(
+          rawOverview.members.map(async (member) => ({
+            ...member,
+            inProgressItems: await Promise.all(member.inProgressItems.map(attachLocalImages)),
+          }))
+        );
+        statusOverview = {
+          ...rawOverview,
+          members: hydratedMembers,
+        };
+      }
 
       res.json({
         items: itemsWithLocalImages,
@@ -459,6 +490,7 @@ export function registerItemRoutes(app: Express): void {
           totalItems: total,
           currencyFields: currencySummaries,
         },
+        ...(statusOverview ? { statusOverview } : {}),
       });
     } catch (err) {
       if (err instanceof HttpError) {

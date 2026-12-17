@@ -98,8 +98,16 @@ export interface CollectionSummary {
   itemCount: number;
   fieldCount: number;
   canEdit: boolean;
+  showInTabs?: boolean;
+  tabSortOrder?: number | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TabPreferenceInput {
+  collectionId: string;
+  showInTabs: boolean;
+  sortOrder: number;
 }
 
 export interface CollectionDetail {
@@ -154,6 +162,22 @@ export interface CurrencyFieldSummary {
   count: number;
 }
 
+export interface MemberStatusOverview {
+  userId: string;
+  username: string;
+  displayName: string;
+  totalItems: number;
+  countsByLabelId: Record<string, number>;
+  inProgressItems: CollectionItem[];
+}
+
+export interface CollectionStatusOverview {
+  inProgressLabelId: string | null;
+  completedLabelId: string | null;
+  backlogLabelId: string | null;
+  members: MemberStatusOverview[];
+}
+
 export interface ItemsResponse {
   items: CollectionItem[];
   total: number;
@@ -165,6 +189,7 @@ export interface ItemsResponse {
     totalItems: number;
     currencyFields: CurrencyFieldSummary[];
   };
+  statusOverview?: CollectionStatusOverview;
 }
 
 export interface GuestAccount {

@@ -1,0 +1,422 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildStatusOverview,
+  getSecondarySubtitle,
+  resolveStatusRoles,
+  sortCollectionsForTabs,
+} from '../../src/lib/statusProgress';
+import type {
+  CollectionField,
+  CollectionItem,
+  StatusLabel,
+  TrackedMember,
+} from '../../src/types';
+
+function makeLabel(
+  id: string,
+  label: string,
+  sortOrder: number,
+  opts: Partial<Pick<StatusLabel, 'isDefault' | 'tracksCompletionDate' | 'color'>> = {}
+): StatusLabel {
+  return {
+    id,
+    label,
+    color: opts.color ?? 'stone',
+    isDefault: opts.isDefault ?? false,
+    tracksCompletionDate: opts.tracksCompletionDate ?? false,
+    sortOrder,
+  };
+}
+
+function makeItem(
+  id: string,
+  opts: {
+    data?: Record<string, unknown>;
+    updatedAt?: string;
+    createdAt?: string;
+    memberStatuses?: CollectionItem['memberStatuses'];
+  } = {}
+): CollectionItem {
+  return {
+    id,
+    collectionId: 'col-1',
+    data: opts.data ?? { name: `Item ${id}` },
+    memberStatuses: opts.memberStatuses ?? [],
+    createdBy: 'u1',
+    createdAt: opts.createdAt ?? '2026-01-01T00:00:00.000Z',
+    updatedAt: opts.updatedAt ?? '2026-01-01T00:00:00.000Z',
+  };
+}
+
+describe('statusProgress helpers', () => {
+  describe('resolveStatusRoles', () => {
+    it('returns all nulls for empty labels', () => {
+      assert.deepEqual(resolveStatusRoles([]), {
+        backlogLabel: null,
+        inProgressLabel: null,
+        completedLabel: null,
+      });
+    });
+
+    it('resolves Not Read / Reading / Finished', () => {
+      const labels = [
+        makeLabel('l1', 'Not Read', 0, { isDefault: true }),
+        makeLabel('l2', 'Reading', 1, { color: 'amber' }),
+        makeLabel('l3', 'Finished', 2, { color: 'emerald', tracksCompletionDate: true }),
+      ];
+      const roles = resolveStatusRoles(labels);
+      assert.equal(roles.backlogLabel?.id, 'l1');
+      assert.equal(roles.inProgressLabel?.id, 'l2');
+      assert.equal(roles.completedLabel?.id, 'l3');
+    });
+
+    it('resolves Not Read / Reading Now / Finished even when passed unsorted', () => {
+      const labels = [
+        makeLabel('l3', 'Finished', 2, { color: 'emerald', tracksCompletionDate: true }),
+        makeLabel('l1', 'Not Read', 0, { isDefault: true }),
+        makeLabel('l2', 'Reading Now', 1, { color: 'amber' }),
+      ];
+      const roles = resolveStatusRoles(labels);
+      assert.equal(roles.backlogLabel?.id, 'l1');
+      assert.equal(roles.inProgressLabel?.id, 'l2');
+      assert.equal(roles.completedLabel?.id, 'l3');
+    });
+
+    it('resolves To Watch / Watching / Watched', () => {
+      const labels = [
+        makeLabel('l1', 'To Watch', 0, { isDefault: true }),
+        makeLabel('l2', 'Watching', 1, { color: 'amber' }),
+        makeLabel('l3', 'Watched', 2, { color: 'emerald', tracksCompletionDate: true }),
+      ];
+      const roles = resolveStatusRoles(labels);
+      assert.equal(roles.backlogLabel?.id, 'l1');
+      assert.equal(roles.inProgressLabel?.id, 'l2');
+      assert.equal(roles.completedLabel?.id, 'l3');
+    });
+
+    it('resolves 2-label Unplayed / Spun with inProgressLabel as null', () => {
+      const labels = [
+        makeLabel('l1', 'Unplayed', 0, { isDefault: true }),
+        makeLabel('l2', 'Spun', 1, { color: 'emerald', tracksCompletionDate: true }),
+      ];
+      const roles = resolveStatusRoles(labels);
+      assert.equal(roles.backlogLabel?.id, 'l1');
+      assert.equal(roles.inProgressLabel, null);
+      assert.equal(roles.completedLabel?.id, 'l2');
+    });
+
+    it('resolves 4-label collection while preserving On Hold outside in-progress', () => {
+      const labels = [
+        makeLabel('l1', 'Not Read', 0, { isDefault: true }),
+        makeLabel('l2', 'On Hold', 1, { color: 'rose' }),
+        makeLabel('l3', 'Reading', 2, { color: 'amber' }),
+        makeLabel('l4', 'Finished', 3, { color: 'emerald', tracksCompletionDate: true }),
+      ];
+      const roles = resolveStatusRoles(labels);
+      assert.equal(roles.backlogLabel?.id, 'l1');
+      assert.equal(roles.inProgressLabel?.id, 'l3');
+      assert.equal(roles.completedLabel?.id, 'l4');
+    });
+
+    it('resolves custom collections without tracksCompletionDate and never misclassifies negative backlog labels', () => {
+      const noCompletionDateLabels = [
+        makeLabel('c1', 'Not Watched', 0, { isDefault: true }),
+        makeLabel('c2', 'In Progress', 1),
+        makeLabel('c3', 'Archived', 2),
+      ];
+      const roles = resolveStatusRoles(noCompletionDateLabels);
+      assert.equal(roles.backlogLabel?.id, 'c1');
+      assert.equal(roles.inProgressLabel?.id, 'c2');
+      assert.equal(roles.completedLabel?.id, 'c3');
+
+      const singleLabel = [makeLabel('only', 'Not Read', 0, { isDefault: true })];
+      const singleRoles = resolveStatusRoles(singleLabel);
+      assert.equal(singleRoles.completedLabel, null);
+      assert.equal(singleRoles.backlogLabel?.id, 'only');
+      assert.equal(singleRoles.inProgressLabel, null);
+    });
+  });
+
+  describe('buildStatusOverview', () => {
+    const labels = [
+      makeLabel('backlog', 'Not Read', 0, { isDefault: true }),
+      makeLabel('reading', 'Reading Now', 1, { color: 'amber' }),
+      makeLabel('done', 'Finished', 2, { color: 'emerald', tracksCompletionDate: true }),
+      makeLabel('hold', 'On Hold', 3, { color: 'rose' }),
+    ];
+
+    const members: TrackedMember[] = [
+      { id: 'u1', username: 'alice', displayName: 'Alice' },
+      { id: 'u2', username: 'bob', displayName: 'Bob' },
+    ];
+
+    it('computes unfiltered per-member counts, defaults unset statuses, orders inProgressItems by updatedAt DESC, and enforces cap', () => {
+      const items: CollectionItem[] = [
+        makeItem('i1', {
+          updatedAt: '2026-01-05T00:00:00.000Z',
+          memberStatuses: [
+            {
+              userId: 'u1',
+              username: 'alice',
+              displayName: 'Alice',
+              statusLabelId: 'reading',
+              statusLabel: 'Reading Now',
+              statusColor: 'amber',
+              tracksCompletionDate: false,
+              completedAt: null,
+              updatedAt: '2026-02-01T10:00:00.000Z',
+            },
+            {
+              userId: 'u2',
+              username: 'bob',
+              displayName: 'Bob',
+              statusLabelId: 'done',
+              statusLabel: 'Finished',
+              statusColor: 'emerald',
+              tracksCompletionDate: true,
+              completedAt: '2026-02-01',
+              updatedAt: '2026-02-01T11:00:00.000Z',
+            },
+          ],
+        }),
+        makeItem('i2', {
+          updatedAt: '2026-01-02T00:00:00.000Z',
+          memberStatuses: [
+            {
+              userId: 'u1',
+              username: 'alice',
+              displayName: 'Alice',
+              statusLabelId: 'reading',
+              statusLabel: 'Reading Now',
+              statusColor: 'amber',
+              tracksCompletionDate: false,
+              completedAt: null,
+              updatedAt: '2026-02-05T10:00:00.000Z',
+            },
+          ],
+        }),
+        makeItem('i3', {
+          updatedAt: '2026-01-03T00:00:00.000Z',
+          memberStatuses: [
+            {
+              userId: 'u1',
+              username: 'alice',
+              displayName: 'Alice',
+              statusLabelId: 'reading',
+              statusLabel: 'Reading Now',
+              statusColor: 'amber',
+              tracksCompletionDate: false,
+              completedAt: null,
+              updatedAt: '2026-02-03T10:00:00.000Z',
+            },
+          ],
+        }),
+        makeItem('i4', {
+          // No memberStatuses entries -> falls back to default label ('backlog') for both users
+          memberStatuses: [],
+        }),
+        makeItem('i5', {
+          memberStatuses: [
+            {
+              userId: 'u1',
+              username: 'alice',
+              displayName: 'Alice',
+              statusLabelId: 'hold',
+              statusLabel: 'On Hold',
+              statusColor: 'rose',
+              tracksCompletionDate: false,
+              completedAt: null,
+              updatedAt: '2026-02-04T10:00:00.000Z',
+            },
+          ],
+        }),
+      ];
+
+      const overview = buildStatusOverview(items, members, labels, 2);
+      assert.equal(overview.backlogLabelId, 'backlog');
+      assert.equal(overview.inProgressLabelId, 'reading');
+      assert.equal(overview.completedLabelId, 'done');
+      assert.equal(overview.members.length, 2);
+
+      const alice = overview.members[0];
+      assert.equal(alice.totalItems, 5);
+      assert.deepEqual(alice.countsByLabelId, {
+        backlog: 1,
+        reading: 3,
+        done: 0,
+        hold: 1,
+      });
+      // Ordered by status updatedAt DESC and capped at 2
+      assert.deepEqual(
+        alice.inProgressItems.map((it) => it.id),
+        ['i2', 'i3']
+      );
+
+      const bob = overview.members[1];
+      assert.equal(bob.totalItems, 5);
+      assert.deepEqual(bob.countsByLabelId, {
+        backlog: 4,
+        reading: 0,
+        done: 1,
+        hold: 0,
+      });
+      assert.deepEqual(bob.inProgressItems, []);
+    });
+  });
+
+  describe('sortCollectionsForTabs', () => {
+    it('places saved tabSortOrder ASC before unsaved items while preserving relative order and not mutating input', () => {
+      const input = [
+        { id: 'unsaved-1', tabSortOrder: null },
+        { id: 'saved-2', tabSortOrder: 2 },
+        { id: 'unsaved-2', tabSortOrder: undefined },
+        { id: 'saved-0-a', tabSortOrder: 0 },
+        { id: 'saved-0-b', tabSortOrder: 0 },
+        { id: 'saved-1', tabSortOrder: 1 },
+      ];
+      const snapshot = input.map((c) => c.id);
+
+      const sorted = sortCollectionsForTabs(input);
+      assert.deepEqual(
+        sorted.map((c) => c.id),
+        ['saved-0-a', 'saved-0-b', 'saved-1', 'saved-2', 'unsaved-1', 'unsaved-2']
+      );
+      assert.deepEqual(
+        input.map((c) => c.id),
+        snapshot
+      );
+    });
+  });
+
+  describe('getSecondarySubtitle', () => {
+    const fields: CollectionField[] = [
+      {
+        fieldKey: 'name',
+        label: 'Title',
+        fieldType: 'text',
+        options: [],
+        isRequired: true,
+        hiddenFromGuests: false,
+        showOnCard: true,
+        isFilterable: false,
+        sortOrder: 0,
+      },
+      {
+        fieldKey: 'cover',
+        label: 'Cover',
+        fieldType: 'image',
+        options: [],
+        isRequired: false,
+        hiddenFromGuests: false,
+        showOnCard: true,
+        isFilterable: false,
+        sortOrder: 1,
+      },
+      {
+        fieldKey: 'author',
+        label: 'Author',
+        fieldType: 'text',
+        options: [],
+        isRequired: false,
+        hiddenFromGuests: false,
+        showOnCard: true,
+        isFilterable: true,
+        sortOrder: 2,
+      },
+      {
+        fieldKey: 'publisher',
+        label: 'Publisher',
+        fieldType: 'text',
+        options: [],
+        isRequired: false,
+        hiddenFromGuests: false,
+        showOnCard: true,
+        isFilterable: false,
+        sortOrder: 3,
+      },
+      {
+        fieldKey: 'genre',
+        label: 'Genre',
+        fieldType: 'select',
+        options: ['Sci-Fi', 'Fantasy'],
+        isRequired: false,
+        hiddenFromGuests: false,
+        showOnCard: true,
+        isFilterable: true,
+        sortOrder: 4,
+      },
+      {
+        fieldKey: 'edition',
+        label: 'Edition',
+        fieldType: 'text',
+        options: [],
+        isRequired: false,
+        hiddenFromGuests: false,
+        showOnCard: true,
+        isFilterable: false,
+        sortOrder: 5,
+      },
+    ];
+
+    it('prefers priority keys in order (author > artist_or_band > publisher > genre > group)', () => {
+      assert.equal(
+        getSecondarySubtitle(
+          { data: { name: 'Dune', author: ' Frank Herbert ', publisher: 'Chilton', genre: 'Sci-Fi' } },
+          fields,
+          'name'
+        ),
+        'Frank Herbert'
+      );
+
+      assert.equal(
+        getSecondarySubtitle(
+          { data: { name: 'Dune', author: '   ', publisher: 'Chilton', genre: 'Sci-Fi' } },
+          fields,
+          'name'
+        ),
+        'Chilton'
+      );
+
+      assert.equal(
+        getSecondarySubtitle(
+          { data: { name: 'Dune', genre: 'Sci-Fi', edition: '1st' } },
+          fields,
+          'name'
+        ),
+        'Sci-Fi'
+      );
+    });
+
+    it('falls back to first non-title text or select field and ignores images', () => {
+      assert.equal(
+        getSecondarySubtitle(
+          { data: { name: 'Dune', cover: 'https://example.com/c.jpg', edition: 'Hardcover' } },
+          fields,
+          'name'
+        ),
+        'Hardcover'
+      );
+
+      assert.equal(
+        getSecondarySubtitle(
+          { data: { name: 'Dune', cover: 'https://example.com/c.jpg' } },
+          fields,
+          'name'
+        ),
+        null
+      );
+    });
+
+    it('skips priority key if it is the titleFieldKey', () => {
+      assert.equal(
+        getSecondarySubtitle(
+          { data: { author: 'Frank Herbert', publisher: 'Chilton' } },
+          fields,
+          'author'
+        ),
+        'Chilton'
+      );
+    });
+  });
+});

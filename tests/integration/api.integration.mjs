@@ -268,11 +268,13 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
     assert.equal(joinB.status, 200);
     assert.equal(joinB.data.family.members.length, 2);
 
-    // Bob immediately sees the Shared collection in GET /api/collections
+    // Bob immediately sees the Shared collection in GET /api/collections with default tab prefs
     const bobCols = await api(baseUrl, '/api/collections', { token: tokenB });
     assert.equal(bobCols.status, 200);
     assert.equal(bobCols.data.collections.length, 1);
     assert.equal(bobCols.data.collections[0].id, sharedColId);
+    assert.equal(bobCols.data.collections[0].showInTabs, true);
+    assert.equal(bobCols.data.collections[0].tabSortOrder, null);
 
     // 4. Shared Schema Editing: User B adds a new hidden custom field & renames a status label
     const updatedFields = [
@@ -358,6 +360,7 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
       },
     });
     assert.equal(item2Res.status, 201);
+    const item2Id = item2Res.data.item.id;
 
     // 6. 3rd-Member Auto Status Scaling: User C registers -> Admin approves -> joins via invite code
     const regC = await api(baseUrl, '/api/auth/register', {
@@ -429,6 +432,156 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
     assert.equal(charlieStatus.statusLabel, 'Completed Book');
     assert.equal(charlieStatus.completedAt, '2026-12-13');
 
+    // User A marks item2 as Reading Now and verifies unfiltered statusOverview even when filtering items
+    const notReadLabel = bobEditSchema.data.collection.statusLabels.find(
+      (l) => l.label === 'Not Read'
+    );
+    const readingNowLabel = bobEditSchema.data.collection.statusLabels.find(
+      (l) => l.label === 'Reading Now'
+    );
+    assert.ok(notReadLabel);
+    assert.ok(readingNowLabel);
+
+    const patchStatusA = await api(
+      baseUrl,
+      `/api/collections/${sharedColId}/items/${item2Id}/status`,
+      {
+        method: 'PATCH',
+        token: tokenA,
+        body: {
+          userId: userAId,
+          statusLabelId: readingNowLabel.id,
+        },
+      }
+    );
+    assert.equal(patchStatusA.status, 200);
+
+    const filteredOverviewRes = await api(
+      baseUrl,
+      `/api/collections/${sharedColId}/items?statusUserId=${userCId}&statusLabelId=${completedLabel.id}`,
+      { token: tokenA }
+    );
+    assert.equal(filteredOverviewRes.status, 200);
+    assert.equal(filteredOverviewRes.data.items.length, 1);
+    assert.equal(filteredOverviewRes.data.items[0].id, item1Id);
+    assert.equal(filteredOverviewRes.data.totalUnfiltered, 2);
+    assert.ok(filteredOverviewRes.data.statusOverview);
+    assert.equal(filteredOverviewRes.data.statusOverview.backlogLabelId, notReadLabel.id);
+    assert.equal(filteredOverviewRes.data.statusOverview.inProgressLabelId, readingNowLabel.id);
+    assert.equal(filteredOverviewRes.data.statusOverview.completedLabelId, completedLabel.id);
+
+    const aliceOverview = filteredOverviewRes.data.statusOverview.members.find(
+      (m) => m.userId === userAId
+    );
+    const charlieOverview = filteredOverviewRes.data.statusOverview.members.find(
+      (m) => m.userId === userCId
+    );
+    assert.ok(aliceOverview);
+    assert.ok(charlieOverview);
+    assert.equal(aliceOverview.totalItems, 2);
+    assert.equal(aliceOverview.countsByLabelId[readingNowLabel.id], 1);
+    assert.equal(aliceOverview.countsByLabelId[notReadLabel.id], 1);
+    assert.equal(aliceOverview.countsByLabelId[completedLabel.id], 0);
+    assert.deepEqual(
+      aliceOverview.inProgressItems.map((it) => it.id),
+      [item2Id]
+    );
+    assert.equal(charlieOverview.totalItems, 2);
+    assert.equal(charlieOverview.countsByLabelId[completedLabel.id], 1);
+    assert.equal(charlieOverview.countsByLabelId[notReadLabel.id], 1);
+    assert.deepEqual(charlieOverview.inProgressItems, []);
+
+    // Untracked collection omits statusOverview completely
+    const personalItemsRes = await api(baseUrl, `/api/collections/${personalColId}/items`, {
+      token: tokenA,
+    });
+    assert.equal(personalItemsRes.status, 200);
+    assert.equal('statusOverview' in personalItemsRes.data, false);
+
+    // 6b. Per-User Navigation Tab Preferences (PUT /api/preferences/tabs)
+    const unauthTabs = await api(baseUrl, '/api/preferences/tabs', {
+      method: 'PUT',
+      body: { tabs: [] },
+    });
+    assert.equal(unauthTabs.status, 401);
+
+    const invalidTabsNonArray = await api(baseUrl, '/api/preferences/tabs', {
+      method: 'PUT',
+      token: tokenA,
+      body: { tabs: 'invalid' },
+    });
+    assert.equal(invalidTabsNonArray.status, 400);
+
+    const invalidTabsBadUuid = await api(baseUrl, '/api/preferences/tabs', {
+      method: 'PUT',
+      token: tokenA,
+      body: { tabs: [{ collectionId: 'not-a-uuid', showInTabs: true, sortOrder: 0 }] },
+    });
+    assert.equal(invalidTabsBadUuid.status, 400);
+
+    const invalidTabsDup = await api(baseUrl, '/api/preferences/tabs', {
+      method: 'PUT',
+      token: tokenA,
+      body: {
+        tabs: [
+          { collectionId: sharedColId, showInTabs: true, sortOrder: 0 },
+          { collectionId: sharedColId, showInTabs: false, sortOrder: 1 },
+        ],
+      },
+    });
+    assert.equal(invalidTabsDup.status, 400);
+
+    const invalidTabsNegSort = await api(baseUrl, '/api/preferences/tabs', {
+      method: 'PUT',
+      token: tokenA,
+      body: {
+        tabs: [{ collectionId: sharedColId, showInTabs: true, sortOrder: -5 }],
+      },
+    });
+    assert.equal(invalidTabsNegSort.status, 400);
+
+    // Bob cannot save tab preferences for Alice's personal collection -> 403
+    const bobForeignTabPref = await api(baseUrl, '/api/preferences/tabs', {
+      method: 'PUT',
+      token: tokenB,
+      body: {
+        tabs: [{ collectionId: personalColId, showInTabs: true, sortOrder: 0 }],
+      },
+    });
+    assert.equal(bobForeignTabPref.status, 403);
+
+    // Alice saves custom tab order & hides personalColId
+    const aliceSaveTabs = await api(baseUrl, '/api/preferences/tabs', {
+      method: 'PUT',
+      token: tokenA,
+      body: {
+        tabs: [
+          { collectionId: personalColId, showInTabs: false, sortOrder: 1 },
+          { collectionId: sharedColId, showInTabs: true, sortOrder: 0 },
+        ],
+      },
+    });
+    assert.equal(aliceSaveTabs.status, 200);
+    assert.deepEqual(aliceSaveTabs.data.tabs, [
+      { collectionId: sharedColId, showInTabs: true, sortOrder: 0 },
+      { collectionId: personalColId, showInTabs: false, sortOrder: 1 },
+    ]);
+
+    // Subsequent GET /api/collections reflects Alice's preferences while Bob's defaults remain unaffected
+    const aliceColsAfterTabs = await api(baseUrl, '/api/collections', { token: tokenA });
+    assert.equal(aliceColsAfterTabs.status, 200);
+    const aliceSharedSummary = aliceColsAfterTabs.data.collections.find((c) => c.id === sharedColId);
+    const alicePersonalSummary = aliceColsAfterTabs.data.collections.find((c) => c.id === personalColId);
+    assert.equal(aliceSharedSummary.showInTabs, true);
+    assert.equal(aliceSharedSummary.tabSortOrder, 0);
+    assert.equal(alicePersonalSummary.showInTabs, false);
+    assert.equal(alicePersonalSummary.tabSortOrder, 1);
+
+    const bobColsAfterTabs = await api(baseUrl, '/api/collections', { token: tokenB });
+    assert.equal(bobColsAfterTabs.status, 200);
+    assert.equal(bobColsAfterTabs.data.collections[0].showInTabs, true);
+    assert.equal(bobColsAfterTabs.data.collections[0].tabSortOrder, null);
+
     // 7. Named Guest Account & Privacy Enforcement (via unified /api/auth/login AND /api/auth/guest-login)
     const guestCollision = await api(baseUrl, '/api/guests', {
       method: 'POST',
@@ -473,11 +626,13 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
     assert.equal(legacyGuestLogin.status, 200);
     assert.equal(legacyGuestLogin.data.principal.type, 'guest');
 
-    // Guest sees ONLY sharedColId
+    // Guest sees ONLY sharedColId with static tab defaults
     const guestCols = await api(baseUrl, '/api/collections', { token: guestToken });
     assert.equal(guestCols.status, 200);
     assert.equal(guestCols.data.collections.length, 1);
     assert.equal(guestCols.data.collections[0].id, sharedColId);
+    assert.equal(guestCols.data.collections[0].showInTabs, true);
+    assert.equal(guestCols.data.collections[0].tabSortOrder, null);
 
     // Guest cannot access personalColId
     const guestDeniedPersonal = await api(baseUrl, `/api/collections/${personalColId}`, {
@@ -507,6 +662,7 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
     assert.equal('custom_secret_note' in guestDune.data, false);
     assert.deepEqual(guestDune.memberStatuses, []);
     assert.deepEqual(guestItems.data.summary.currencyFields, []);
+    assert.equal('statusOverview' in guestItems.data, false, 'Guest items response must completely omit statusOverview');
 
     // Guest search oracle protection: searching hidden secret value returns 0 results!
     const guestOracle = await api(
@@ -547,6 +703,13 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
       token: guestToken,
     });
     assert.equal(guestExport.status, 403);
+
+    const guestPutTabs = await api(baseUrl, '/api/preferences/tabs', {
+      method: 'PUT',
+      token: guestToken,
+      body: { tabs: [{ collectionId: sharedColId, showInTabs: true, sortOrder: 0 }] },
+    });
+    assert.equal(guestPutTabs.status, 403);
 
     // 8. In-Collection Search, Dynamic Filter, and Formula-Safe CSV Export
     const searchDune = await api(

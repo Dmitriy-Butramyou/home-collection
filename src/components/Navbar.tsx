@@ -8,15 +8,19 @@ import {
   LogOut,
   UserPlus,
 } from 'lucide-react';
-import type { AuthPrincipal } from '../types';
+import type { AuthPrincipal, CollectionSummary } from '../types';
+import { renderCollectionIcon } from '../lib/collectionUi';
 import { SETTINGS_TAB_META, type SettingsTab } from './SettingsPage';
 
 interface NavbarProps {
   principal: AuthPrincipal;
+  tabCollections?: CollectionSummary[];
+  activeCollectionId?: string | null;
   activeCollectionName?: string | null;
   activeSettingsTab?: SettingsTab | null;
   pendingUsersCount?: number;
   onGoHome: () => void;
+  onSelectCollection?: (id: string) => void;
   onOpenSettings?: (tab?: SettingsTab) => void;
   onPromptSignUp?: () => void;
   onLogout: () => void;
@@ -24,10 +28,13 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({
   principal,
+  tabCollections,
+  activeCollectionId = null,
   activeCollectionName,
   activeSettingsTab = null,
   pendingUsersCount = 0,
   onGoHome,
+  onSelectCollection,
   onOpenSettings,
   onPromptSignUp,
   onLogout,
@@ -36,6 +43,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   const isLocalGuest = principal.type === 'local_guest';
   const isUser = principal.type === 'user';
   const isOnSettings = Boolean(activeSettingsTab);
+  const hasTabCollections = Boolean(tabCollections && tabCollections.length > 0);
+  const isActiveCollectionInTabs = Boolean(
+    !isOnSettings &&
+      activeCollectionId &&
+      tabCollections?.some((col) => col.id === activeCollectionId)
+  );
 
   return (
     <header className="sticky top-0 z-30 bg-[#FAF9F6]/90 backdrop-blur-md border-b border-stone-200/80">
@@ -45,7 +58,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         } px-4 sm:px-6 h-16 flex items-center justify-between gap-3`}
       >
         {/* Left: Brand & Breadcrumb */}
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 md:shrink-0">
           <button
             type="button"
             onClick={onGoHome}
@@ -85,16 +98,59 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
             </nav>
           ) : (
-            activeCollectionName && (
-              <div className="flex items-center gap-1.5 min-w-0 text-sm text-stone-500">
+            activeCollectionName &&
+            !isActiveCollectionInTabs && (
+              <div className="hidden md:flex items-center gap-1.5 min-w-0 text-sm text-stone-500">
                 <ChevronRight className="w-4 h-4 shrink-0 text-stone-400" />
-                <span className="font-semibold text-stone-900 truncate max-w-[180px] sm:max-w-[280px]">
+                <span className="font-semibold text-stone-900 truncate max-w-[180px] sm:max-w-[240px]">
                   {activeCollectionName}
                 </span>
               </div>
             )
           )}
         </div>
+
+        {/* Center: Desktop Quick-Switch Collection Tabs */}
+        {hasTabCollections && tabCollections && (
+          <div className="hidden md:flex flex-1 min-w-0 justify-center px-2">
+            <nav
+              aria-label="Collection quick-switch tabs"
+              className="hidden md:flex items-center gap-1 p-1 rounded-2xl bg-stone-100/90 border border-stone-200/80 overflow-x-auto no-scrollbar max-w-full min-w-0"
+            >
+              {tabCollections.map((col) => {
+                const isActive = !isOnSettings && activeCollectionId === col.id;
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    onClick={() => onSelectCollection?.(col.id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    title={`${col.name} (${col.itemCount})`}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                      isActive
+                        ? 'bg-stone-900 text-white shadow-xs'
+                        : 'text-stone-600 hover:text-stone-900 hover:bg-white/80'
+                    }`}
+                  >
+                    <span className={isActive ? 'text-amber-300' : 'text-stone-500'}>
+                      {renderCollectionIcon(col.icon, 'w-3.5 h-3.5 shrink-0')}
+                    </span>
+                    <span className="max-w-[140px] truncate">{col.name}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                        isActive
+                          ? 'bg-white/15 text-amber-200'
+                          : 'bg-stone-200/80 text-stone-600'
+                      }`}
+                    >
+                      {col.itemCount}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        )}
 
         {/* Right: User Settings Trigger (for registered users) or Guest Controls */}
         <div className="flex items-center gap-2 shrink-0">

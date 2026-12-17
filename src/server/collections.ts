@@ -11,6 +11,7 @@ import { isUuid } from '../lib/security';
 import { deleteCollectionUploads } from '../lib/uploads';
 import { requireAuth, requireUser, type AuthPrincipal, type UserPrincipal } from './auth';
 import { isFamilyMember } from './families';
+import type { TabPreferenceInput } from '../types';
 
 export class HttpError extends Error {
   status: number;
@@ -530,6 +531,8 @@ export function registerCollectionRoutes(app: Express): void {
             itemCount: Number(r.item_count),
             fieldCount: Number(r.visible_field_count),
             canEdit: false,
+            showInTabs: true,
+            tabSortOrder: null,
             createdAt: r.created_at.toISOString(),
             updatedAt: r.updated_at.toISOString(),
           })),
@@ -551,6 +554,8 @@ export function registerCollectionRoutes(app: Express): void {
         status_tracker_name: string;
         item_count: string;
         field_count: string;
+        show_in_tabs: boolean | null;
+        tab_sort_order: number | null;
         created_at: Date;
         updated_at: Date;
       }>(
@@ -568,11 +573,15 @@ export function registerCollectionRoutes(app: Express): void {
            c.status_tracker_name,
            (SELECT COUNT(*)::text FROM collection_items ci WHERE ci.collection_id = c.id) AS item_count,
            (SELECT COUNT(*)::text FROM collection_fields cf WHERE cf.collection_id = c.id) AS field_count,
+           utp.show_in_tabs,
+           utp.sort_order AS tab_sort_order,
            c.created_at,
            c.updated_at
          FROM collections c
          JOIN users u ON u.id = c.owner_user_id
          LEFT JOIN families f ON f.id = c.family_id
+         LEFT JOIN user_collection_tab_prefs utp
+           ON utp.collection_id = c.id AND utp.user_id = $1
          WHERE c.owner_user_id = $1
             OR c.family_id IN (SELECT family_id FROM family_members WHERE user_id = $1)
          ORDER BY (c.family_id IS NULL) ASC, c.created_at DESC`,
@@ -595,6 +604,8 @@ export function registerCollectionRoutes(app: Express): void {
           itemCount: Number(r.item_count),
           fieldCount: Number(r.field_count),
           canEdit: true,
+          showInTabs: r.show_in_tabs ?? true,
+          tabSortOrder: r.tab_sort_order ?? null,
           createdAt: r.created_at.toISOString(),
           updatedAt: r.updated_at.toISOString(),
         })),
@@ -602,6 +613,130 @@ export function registerCollectionRoutes(app: Express): void {
     } catch (err) {
       console.error('[Collections] GET list error:', err);
       res.status(500).json({ error: 'Failed to load collections.' });
+    }
+  });
+
+  // PUT /api/preferences/tabs
+  app.put('/api/preferences/tabs', requireUser, async (req: Request, res: Response) => {
+    try {
+      const user = req.authPrincipal as UserPrincipal;
+      const rawTabs: unknown = req.body?.tabs;
+
+      if (!Array.isArray(rawTabs)) {
+        res.status(400).json({ error: 'tabs must be an array.' });
+        return;
+      }
+      if (rawTabs.length > 200) {
+        res.status(400).json({ error: 'At most 200 tab preferences may be submitted at once.' });
+        return;
+      }
+
+      const seenIds = new Set<string>();
+      const normalized: TabPreferenceInput[] = [];
+
+      for (let i = 0; i < rawTabs.length; i++) {
+        const entry = rawTabs[i];
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          res.status(400).json({ error: `Invalid tab preference at position ${i + 1}.` });
+          return;
+        }
+        const obj = entry as Record<string, unknown>;
+        if (typeof obj.collectionId !== 'string' || !isUuid(obj.collectionId)) {
+          res.status(400).json({ error: `Invalid collectionId at position ${i + 1}.` });
+          return;
+        }
+        const collectionId = obj.collectionId.trim().toLowerCase();
+        if (seenIds.has(collectionId)) {
+          res.status(400).json({ error: `Duplicate collectionId "${collectionId}" in tabs.` });
+          return;
+        }
+        seenIds.add(collectionId);
+
+        if (typeof obj.showInTabs !== 'boolean') {
+          res.status(400).json({ error: `showInTabs must be a boolean at position ${i + 1}.` });
+          return;
+        }
+
+        let sortOrder: number;
+        if (obj.sortOrder === undefined) {
+          sortOrder = i;
+        } else if (
+          typeof obj.sortOrder === 'number' &&
+          Number.isInteger(obj.sortOrder) &&
+          obj.sortOrder >= 0 &&
+          obj.sortOrder <= 100000
+        ) {
+          sortOrder = obj.sortOrder;
+        } else {
+          res.status(400).json({
+            error: `sortOrder must be an integer between 0 and 100000 at position ${i + 1}.`,
+          });
+          return;
+        }
+
+        normalized.push({
+          collectionId,
+          showInTabs: obj.showInTabs,
+          sortOrder,
+        });
+      }
+
+      await withTransaction(async (client) => {
+        const accessibleRes = await client.query<{ id: string }>(
+          `SELECT c.id
+           FROM collections c
+           WHERE c.owner_user_id = $1
+              OR c.family_id IN (SELECT family_id FROM family_members WHERE user_id = $1)`,
+          [user.userId]
+        );
+        const accessibleIds = accessibleRes.rows.map((r) => r.id);
+        const accessibleSet = new Set(accessibleIds);
+
+        for (const tab of normalized) {
+          if (!accessibleSet.has(tab.collectionId)) {
+            throw new HttpError(
+              403,
+              'You do not have access to one or more specified collections.'
+            );
+          }
+        }
+
+        if (accessibleIds.length === 0) {
+          await client.query(
+            'DELETE FROM user_collection_tab_prefs WHERE user_id = $1',
+            [user.userId]
+          );
+        } else {
+          await client.query(
+            `DELETE FROM user_collection_tab_prefs
+             WHERE user_id = $1 AND NOT (collection_id = ANY($2::uuid[]))`,
+            [user.userId, accessibleIds]
+          );
+        }
+
+        for (const tab of normalized) {
+          await client.query(
+            `INSERT INTO user_collection_tab_prefs (user_id, collection_id, show_in_tabs, sort_order, updated_at)
+             VALUES ($1, $2, $3, $4, NOW())
+             ON CONFLICT (user_id, collection_id)
+             DO UPDATE SET
+               show_in_tabs = EXCLUDED.show_in_tabs,
+               sort_order = EXCLUDED.sort_order,
+               updated_at = NOW()`,
+            [user.userId, tab.collectionId, tab.showInTabs, tab.sortOrder]
+          );
+        }
+      });
+
+      const sortedTabs = [...normalized].sort((a, b) => a.sortOrder - b.sortOrder);
+      res.json({ tabs: sortedTabs });
+    } catch (err) {
+      if (err instanceof HttpError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      console.error('[Collections] PUT /api/preferences/tabs error:', err);
+      res.status(500).json({ error: 'Failed to save navigation tab preferences.' });
     }
   });
 

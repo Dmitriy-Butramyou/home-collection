@@ -275,4 +275,166 @@ describe('localGuestStore', () => {
       (err: unknown) => err instanceof LocalGuestError && err.status === 413
     );
   });
+
+  it('computes unfiltered statusOverview in queryLocalItems even when statusLabelId filter is active', () => {
+    const col = createLocalCollection({
+      name: 'Reading Shelf',
+      statusTrackingEnabled: true,
+      statusTrackerName: 'Reading Status',
+      fields: [
+        { fieldKey: 'name', label: 'Title', fieldType: 'text', isRequired: true },
+        { fieldKey: 'author', label: 'Author', fieldType: 'text', isRequired: false },
+      ],
+      statusLabels: [
+        { label: 'Not Read', color: 'stone', isDefault: true, tracksCompletionDate: false, sortOrder: 0 },
+        { label: 'Reading Now', color: 'amber', isDefault: false, tracksCompletionDate: false, sortOrder: 1 },
+        { label: 'Finished', color: 'emerald', isDefault: false, tracksCompletionDate: true, sortOrder: 2 },
+      ],
+    });
+
+    const notRead = col.statusLabels.find((l) => l.label === 'Not Read')!;
+    const reading = col.statusLabels.find((l) => l.label === 'Reading Now')!;
+    const finished = col.statusLabels.find((l) => l.label === 'Finished')!;
+    assert.ok(notRead.id);
+    assert.ok(reading.id);
+    assert.ok(finished.id);
+
+    const b1 = createLocalItem(col.id, { name: 'Book 1', author: 'Author A' });
+    const b2 = createLocalItem(col.id, { name: 'Book 2', author: 'Author B' });
+    createLocalItem(col.id, { name: 'Book 3', author: 'Author C' });
+
+    updateLocalItemStatus(col.id, b1.id, { statusLabelId: reading.id });
+    updateLocalItemStatus(col.id, b2.id, { statusLabelId: finished.id, completedAt: '2026-12-10' });
+
+    const filtered = queryLocalItems(col.id, new URLSearchParams(`statusLabelId=${finished.id}`));
+    assert.equal(filtered.total, 1);
+    assert.equal(filtered.totalUnfiltered, 3);
+    assert.ok(filtered.statusOverview);
+    assert.equal(filtered.statusOverview.backlogLabelId, notRead.id);
+    assert.equal(filtered.statusOverview.inProgressLabelId, reading.id);
+    assert.equal(filtered.statusOverview.completedLabelId, finished.id);
+    assert.equal(filtered.statusOverview.members.length, 1);
+
+    const member = filtered.statusOverview.members[0];
+    assert.equal(member.userId, LOCAL_GUEST_USER_ID);
+    assert.equal(member.totalItems, 3);
+    assert.equal(member.countsByLabelId[notRead.id], 1);
+    assert.equal(member.countsByLabelId[reading.id], 1);
+    assert.equal(member.countsByLabelId[finished.id], 1);
+    assert.deepEqual(
+      member.inProgressItems.map((it) => it.id),
+      [b1.id]
+    );
+
+    const untracked = createLocalCollection({
+      name: 'Untracked Stuff',
+      statusTrackingEnabled: false,
+      fields: [{ fieldKey: 'name', label: 'Name', fieldType: 'text', isRequired: true }],
+    });
+    const untrackedItems = queryLocalItems(untracked.id, new URLSearchParams());
+    assert.equal('statusOverview' in untrackedItems, false);
+  });
+
+  it('persists navigation tab preferences via PUT /api/preferences/tabs and rejects unknown collection IDs with 403', async () => {
+    const col1 = createLocalCollection({
+      name: 'Books',
+      fields: [{ fieldKey: 'name', label: 'Title', fieldType: 'text', isRequired: true }],
+    });
+    const col2 = createLocalCollection({
+      name: 'Vinyls',
+      fields: [{ fieldKey: 'name', label: 'Album', fieldType: 'text', isRequired: true }],
+    });
+
+    // Defaults before saving preferences
+    const initial = listLocalCollectionSummaries();
+    assert.equal(initial[0].showInTabs, true);
+    assert.equal(initial[0].tabSortOrder, null);
+    assert.equal(initial[1].showInTabs, true);
+    assert.equal(initial[1].tabSortOrder, null);
+
+    // Save custom order and visibility via REST interceptor
+    const saved = await handleLocalGuestRequest<{ tabs: Array<{ collectionId: string; showInTabs: boolean; sortOrder: number }> }>(
+      '/api/preferences/tabs',
+      {
+        method: 'PUT',
+        body: {
+          tabs: [
+            { collectionId: col1.id, showInTabs: false, sortOrder: 1 },
+            { collectionId: col2.id, showInTabs: true, sortOrder: 0 },
+          ],
+        },
+      }
+    );
+    assert.deepEqual(saved.tabs, [
+      { collectionId: col2.id, showInTabs: true, sortOrder: 0 },
+      { collectionId: col1.id, showInTabs: false, sortOrder: 1 },
+    ]);
+
+    const afterSave = listLocalCollectionSummaries();
+    const s1 = afterSave.find((c) => c.id === col1.id)!;
+    const s2 = afterSave.find((c) => c.id === col2.id)!;
+    assert.equal(s1.showInTabs, false);
+    assert.equal(s1.tabSortOrder, 1);
+    assert.equal(s2.showInTabs, true);
+    assert.equal(s2.tabSortOrder, 0);
+
+    // Reject unknown collection IDs with 403
+    await assert.rejects(
+      () =>
+        handleLocalGuestRequest('/api/preferences/tabs', {
+          method: 'PUT',
+          body: {
+            tabs: [
+              { collectionId: '00000000-0000-4000-8000-000000000099', showInTabs: true, sortOrder: 0 },
+            ],
+          },
+        }),
+      (err: unknown) => err instanceof LocalGuestError && err.status === 403
+    );
+
+    // Reject invalid payloads with 400
+    await assert.rejects(
+      () =>
+        handleLocalGuestRequest('/api/preferences/tabs', {
+          method: 'PUT',
+          body: { tabs: 'not-an-array' },
+        }),
+      (err: unknown) => err instanceof LocalGuestError && err.status === 400
+    );
+
+    await assert.rejects(
+      () =>
+        handleLocalGuestRequest('/api/preferences/tabs', {
+          method: 'PUT',
+          body: {
+            tabs: [
+              { collectionId: col1.id, showInTabs: true, sortOrder: -1 },
+            ],
+          },
+        }),
+      (err: unknown) => err instanceof LocalGuestError && err.status === 400
+    );
+
+    await assert.rejects(
+      () =>
+        handleLocalGuestRequest('/api/preferences/tabs', {
+          method: 'PUT',
+          body: {
+            tabs: [
+              { collectionId: col1.id, showInTabs: true, sortOrder: 0 },
+              { collectionId: col1.id, showInTabs: false, sortOrder: 1 },
+            ],
+          },
+        }),
+      (err: unknown) => err instanceof LocalGuestError && err.status === 400
+    );
+
+    // Deleting a collection cleans up its tab preferences cleanly
+    deleteLocalCollection(col1.id);
+    const remaining = listLocalCollectionSummaries();
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].id, col2.id);
+    assert.equal(remaining[0].tabSortOrder, 0);
+  });
 });
+

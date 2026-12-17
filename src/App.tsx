@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, AlertCircle, HardDrive, Loader2, Upload } from 'lucide-react';
 import {
   apiRequest,
@@ -18,6 +18,7 @@ import {
   setLocalGuestSessionActive,
 } from './lib/localGuestStore';
 import { migrateLocalGuestDataToAccount } from './lib/localGuestMigration';
+import { sortCollectionsForTabs } from './lib/statusProgress';
 import type {
   AuthPrincipal,
   BasicFamily,
@@ -26,6 +27,7 @@ import type {
 } from './types';
 import { AuthGate } from './components/AuthGate';
 import { Navbar } from './components/Navbar';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { CollectionsHome } from './components/CollectionsHome';
 import { CollectionWorkspace } from './components/CollectionWorkspace';
 import { CollectionBuilderModal } from './components/CollectionBuilderModal';
@@ -316,6 +318,22 @@ export default function App() {
     handleForcedLogout();
   };
 
+  const visibleTabCollections = useMemo(
+    () => sortCollectionsForTabs(collections).filter((c) => c.showInTabs !== false),
+    [collections]
+  );
+
+  const handleSelectCollection = useCallback((id: string) => {
+    setSettingsTab(null);
+    setActiveCollectionId(id);
+  }, []);
+
+  const handleGoHome = useCallback(() => {
+    setSettingsTab(null);
+    setActiveCollectionId(null);
+    refreshProfileAndCollections();
+  }, [refreshProfileAndCollections]);
+
   if (bootstrapping) {
     return (
       <div className="min-h-screen bg-[#FAF9F6] flex items-center justify-center text-stone-500 gap-2 text-sm">
@@ -325,8 +343,12 @@ export default function App() {
     );
   }
 
+  const toastPositionClass = principal
+    ? 'fixed bottom-20 md:bottom-5 right-4 sm:right-5 z-50 max-w-sm'
+    : 'fixed bottom-5 right-4 sm:right-5 z-50 max-w-sm';
+
   const toastElement = toast ? (
-    <div className="fixed bottom-5 right-5 z-50 max-w-sm">
+    <div className={toastPositionClass}>
       <div
         className={`flex items-center gap-2.5 px-4 py-3 rounded-2xl shadow-lg border text-xs font-semibold ${
           toast.tone === 'error'
@@ -366,17 +388,16 @@ export default function App() {
   const isOnSettings = settingsTab !== null && principal.type === 'user';
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-stone-900">
+    <div className="min-h-screen bg-[#FAF9F6] text-stone-900 pb-20 md:pb-0">
       <Navbar
         principal={principal}
+        tabCollections={visibleTabCollections}
+        activeCollectionId={isOnSettings ? null : activeCollectionId}
         activeCollectionName={isOnSettings ? null : activeCollectionSummary?.name ?? null}
         activeSettingsTab={isOnSettings ? settingsTab : null}
         pendingUsersCount={pendingUsersCount}
-        onGoHome={() => {
-          setSettingsTab(null);
-          setActiveCollectionId(null);
-          refreshProfileAndCollections();
-        }}
+        onGoHome={handleGoHome}
+        onSelectCollection={handleSelectCollection}
         onOpenSettings={(tab) => setSettingsTab(tab || 'account')}
         onPromptSignUp={() => handleExitLocalGuest('register')}
         onLogout={handleLogout}
@@ -402,6 +423,7 @@ export default function App() {
             refreshProfileAndCollections();
             setWorkspaceRefreshTick((t) => t + 1);
           }}
+          onCollectionsChanged={refreshProfileAndCollections}
           onPendingCountChanged={setPendingUsersCount}
           onAccountDeleted={() => {
             handleForcedLogout();
@@ -463,12 +485,15 @@ export default function App() {
 
           {activeCollectionId ? (
             <CollectionWorkspace
+              key={activeCollectionId}
               collectionId={activeCollectionId}
+              currentUserId={principal.id}
               onBack={() => {
                 setActiveCollectionId(null);
                 refreshProfileAndCollections();
               }}
               onOpenCustomize={(detail) => setBuilderTarget(detail)}
+              onItemCountChanged={refreshProfileAndCollections}
               onNotify={notify}
               refreshTrigger={workspaceRefreshTick}
             />
@@ -477,7 +502,7 @@ export default function App() {
               principal={principal}
               collections={collections}
               loading={loadingCollections}
-              onSelectCollection={(id) => setActiveCollectionId(id)}
+              onSelectCollection={handleSelectCollection}
               onCreateCollection={() => setBuilderTarget(null)}
               onOpenFamilies={() => setSettingsTab('families')}
               onPromptSignUp={() => handleExitLocalGuest('register')}
@@ -514,6 +539,18 @@ export default function App() {
             }}
           />
         )}
+
+      {/* Mobile Bottom Navigation Bar */}
+      <MobileBottomNav
+        principal={principal}
+        tabCollections={visibleTabCollections}
+        activeCollectionId={isOnSettings ? null : activeCollectionId}
+        activeSettingsTab={isOnSettings ? settingsTab : null}
+        pendingUsersCount={pendingUsersCount}
+        onGoHome={handleGoHome}
+        onSelectCollection={handleSelectCollection}
+        onOpenSettings={(tab) => setSettingsTab(tab || 'account')}
+      />
 
       {/* Toast Notification */}
       {toastElement}

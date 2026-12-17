@@ -7,6 +7,7 @@ import {
   Loader2,
   LogOut,
   Mail,
+  PanelTop,
   Save,
   Shield,
   Sparkles,
@@ -21,13 +22,18 @@ import type { AuthPrincipal, BasicFamily, CollectionSummary } from '../types';
 import { AdminUsersModal } from './AdminUsersModal';
 import { FamilyModal } from './FamilyModal';
 import { GuestAccessModal } from './GuestAccessModal';
+import { TabPreferencesPanel } from './TabPreferencesPanel';
 
-export type SettingsTab = 'account' | 'families' | 'guests' | 'admin';
+export type SettingsTab = 'account' | 'tabs' | 'families' | 'guests' | 'admin';
 
 export const SETTINGS_TAB_META: Record<SettingsTab, { title: string; subtitle: string }> = {
   account: {
     title: 'Account & Security',
     subtitle: 'Update your profile details, change your password, or permanently delete your account.',
+  },
+  tabs: {
+    title: 'Navigation Tabs',
+    subtitle: 'Choose which collections appear in the desktop top bar and mobile bottom bar, and customize their order.',
   },
   families: {
     title: 'Families & Invite Codes',
@@ -53,6 +59,7 @@ interface SettingsPageProps {
   onBack: () => void;
   onPrincipalUpdated: (nextPrincipal: AuthPrincipal) => void;
   onFamiliesChanged: () => void;
+  onCollectionsChanged?: () => Promise<void> | void;
   onPendingCountChanged: (nextPendingCount: number) => void;
   onAccountDeleted: () => void;
   onLogout: () => void;
@@ -69,6 +76,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onBack,
   onPrincipalUpdated,
   onFamiliesChanged,
+  onCollectionsChanged,
   onPendingCountChanged,
   onAccountDeleted,
   onLogout,
@@ -195,6 +203,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       id: 'account',
       label: 'Account & Security',
       icon: <UserCog className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'tabs',
+      label: 'Navigation Tabs',
+      icon: <PanelTop className="w-4 h-4 shrink-0 text-amber-700" />,
+      badge: collections.filter((c) => c.showInTabs !== false).length,
+      badgeTone: 'stone',
     },
     {
       id: 'families',
@@ -601,6 +616,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   </form>
                 )}
               </div>
+            </div>
+          )}
+
+          {effectiveTab === 'tabs' && (
+            <div className="p-5 sm:p-6 rounded-2xl bg-white border border-stone-200/80 shadow-2xs">
+              <TabPreferencesPanel
+                collections={collections}
+                onSaved={onCollectionsChanged ?? onFamiliesChanged}
+                onNotify={onNotify}
+              />
             </div>
           )}
 
