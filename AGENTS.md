@@ -2,7 +2,7 @@
 description: Project architecture, commands, coding conventions, security invariants, and multi-agent orchestration protocol for Home Collection.
 ---
 
-# AGENTS.md — Home Collection (`your-collection`)
+# AGENTS.md — Home Collection (`home-collection`)
 
 ## 1. Tech Stack & Repository Layout
 
