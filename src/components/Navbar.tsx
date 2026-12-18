@@ -55,15 +55,26 @@ export const Navbar: React.FC<NavbarProps> = ({
       tabCollections?.some((col) => col.id === activeCollectionId)
   );
 
+  const desktopGridClass = isLocalGuest
+    ? 'xl:grid xl:grid-cols-[1fr_minmax(0,auto)_1fr]'
+    : 'lg:grid lg:grid-cols-[1fr_minmax(0,auto)_1fr]';
+  const leftGridClass = isLocalGuest
+    ? 'xl:col-start-1 xl:justify-self-start xl:max-w-full'
+    : 'lg:col-start-1 lg:justify-self-start lg:max-w-full';
+  const centerGridClass = isLocalGuest
+    ? 'xl:flex-initial xl:col-start-2 xl:justify-self-center'
+    : 'lg:flex-initial lg:col-start-2 lg:justify-self-center';
+  const rightGridClass = isLocalGuest
+    ? 'xl:col-start-3 xl:justify-self-end'
+    : 'lg:col-start-3 lg:justify-self-end';
+
   return (
     <header className="sticky top-0 z-30 bg-[#FAF9F6]/90 backdrop-blur-md border-b border-stone-200/80">
       <div
-        className={`${
-          isOnSettings ? 'w-full' : 'max-w-7xl mx-auto'
-        } px-4 sm:px-6 h-16 flex items-center justify-between gap-3`}
+        className={`max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between ${desktopGridClass} gap-3`}
       >
         {/* Left: Brand & Breadcrumb */}
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0 md:shrink-0">
+        <div className={`flex items-center gap-2 sm:gap-3 min-w-0 ${leftGridClass}`}>
           <button
             type="button"
             onClick={onGoHome}
@@ -99,7 +110,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Center: Desktop Quick-Switch Collection Tabs */}
         {hasTabCollections && tabCollections && (
-          <div className="hidden md:flex flex-1 min-w-0 justify-center px-2">
+          <div
+            className={`hidden md:flex flex-1 ${centerGridClass} min-w-0 max-w-full justify-center px-2`}
+          >
             <nav
               aria-label="Collection quick-switch tabs"
               className="hidden md:flex items-center gap-1 p-1 rounded-2xl bg-stone-100/90 border border-stone-200/80 overflow-x-auto no-scrollbar max-w-full min-w-0"
@@ -140,7 +153,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         )}
 
         {/* Right: Quick Add Item + User Settings Trigger (for registered users) or Guest Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className={`flex items-center gap-1.5 sm:gap-2 shrink-0 ${rightGridClass}`}>
           {canAddItem && onAddItem && !isReadOnlyGuest && (
             <button
               type="button"
@@ -199,18 +212,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                   title="Create an account to migrate your local collections"
                 >
                   <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Sign Up &amp; Sync</span>
-                  <span className="sm:hidden">Sign Up</span>
+                  <span>Sign Up</span>
                 </button>
               )}
 
               <div className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border bg-amber-50 border-amber-200 text-amber-950 text-xs font-medium shrink-0">
                 <HardDrive className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                <span className="max-w-[56px] sm:max-w-[110px] truncate font-semibold">
+                <span className="max-w-[56px] sm:max-w-[96px] truncate font-semibold">
                   {principal.displayName}
-                </span>
-                <span className="hidden sm:inline text-[10px] uppercase tracking-wider font-bold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">
-                  Local
                 </span>
               </div>
 
