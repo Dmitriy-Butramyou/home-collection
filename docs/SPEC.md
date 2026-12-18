@@ -854,3 +854,368 @@ export interface TabPreferencesPanelProps {
 6. **Mobile Browser Verification (`~390×844`)**:
    - `Settings → Navigation Tabs` renders cleanly without horizontal overflow; touch-friendly drag handle, position dropdown, arrow buttons, and toggle switches work smoothly, and the fixed `MobileBottomNav` immediately reflects the updated tab order.
 
+---
+
+## 12. Workspace Toolbar Cleanup, Script-Aware Default Sorting, Navbar `Add Item` & Settings Collections Panel (`feat/workspace-ux-and-script-sorting`)
+
+**Status:** Approved for Implementation  
+**Database Migrations:** None required.
+
+### 12.1 Problem Statement & Goals
+
+Streamline the collection workspace and top navigation chrome across five coordinated UX and data-ordering improvements:
+
+1. **Script-Aware Default Sorting (`src/lib/sorting.ts`, `src/server/items.ts`, `src/lib/localGuestStore.ts`)**:
+   - Default sort order per collection (when `sortBy` is omitted):
+     1. `Author` (`asc`) when present (e.g., Books Library),
+     2. `Artist or Band` / `Brand` (`asc`) when present (e.g., Vinyl Records),
+     3. Primary Title (`name` → `album_title` → first `text` field, `asc`),
+     4. Fallback `createdAt` (`desc`).
+   - Deterministic script-priority collation for text sorting and facet dropdown options: **Numbers (`0–9`) → Cyrillic (`А–Я`, `Ё`, Belarusian/Ukrainian Cyrillic) → Latin (`A–Z`, accented Latin) → Other scripts → Pure symbols**, with empty values always last in both `asc` and `desc`, secondary ascending primary-title tie-breaker for non-title sorts, and `createdAt DESC` final deterministic tie-breaker.
+2. **Compact Toolbar & Collapsible Filters (`src/components/CollectionWorkspace.tsx`)**:
+   - Consolidate search, sort (`<select>` + `ASC`/`DESC`), collapsible **`Filters`** toggle button (with active non-search filter count badge), Grid/List toggle, and compact item count pill onto a single toolbar row.
+   - Collapse all dynamic field filter dropdowns and member/status filter dropdowns by default (`filtersOpen = false`); clicking **`Filters`** expands or collapses the drawer underneath.
+   - Zero-waterfall initial load: omit `sortBy`/`sortDir` query params until the user overrides sort so `GET /api/collections/:id/items` and `GET /api/collections/:id` run in parallel and return identically sorted data on first render.
+3. **Top Navbar `+ Add Item` & Simplified Settings Header (`src/components/Navbar.tsx`)**:
+   - Remove the `Home / Settings /` breadcrumb prefix when Settings is open; render only a subtle vertical divider (`h-5 w-px bg-stone-200`) and the active Settings tab title (e.g., `Account & Security`, `Collections`, `Navigation Tabs`).
+   - Add a **`+ Add Item`** (`+ Add` on `< sm`) button in the top `Navbar` right beside the user profile pill whenever an editable collection is open (hidden on Home, Settings, and for read-only Guests).
+4. **Move `Customize Structure` & `Export CSV` to `Settings → Collections` (`src/components/CollectionsManagementPanel.tsx`, `src/components/SettingsPage.tsx`, `src/App.tsx`)**:
+   - Add a dedicated **`Collections`** tab in `SettingsPage` (directly below `Account & Security`) listing accessible collections with **`Customize Structure`** (loads `CollectionDetail` via `GET /api/collections/:id` → opens `CollectionBuilderModal`), **`Export CSV`**, and **`+ New Collection`**.
+   - Remove `Export CSV`, `Customize Structure`, and `Add Item` from the `CollectionWorkspace` header for registered users (keeping `Export CSV` and `Customize Structure` in `CollectionWorkspace` header ONLY when `showHeaderManageActions === true` for Local Guest Mode, and keeping `Add First Item` inside the empty-collection CTA card).
+
+### 12.2 Strictly Non-Overlapping Parallel File Ownership Slices
+
+| Slice | Owner Role | Exact Files (Create / Modify) |
+| --- | --- | --- |
+| **Slice 1** | Shared Script-Aware Sorting, Backend, Local Guest Store & Tests | `src/lib/sorting.ts` (NEW)<br>`src/server/items.ts` (MODIFY)<br>`src/lib/localGuestStore.ts` (MODIFY)<br>`tests/unit/sorting.test.ts` (NEW)<br>`tests/integration/api.integration.mjs` (MODIFY) |
+| **Slice 2** | CollectionWorkspace Collapsible Filters, Header Cleanup & Default Sort | `src/components/CollectionWorkspace.tsx` (MODIFY) |
+| **Slice 3** | Navbar, Settings Collections Panel & App Wiring | `src/components/CollectionsManagementPanel.tsx` (NEW)<br>`src/components/SettingsPage.tsx` (MODIFY)<br>`src/components/Navbar.tsx` (MODIFY)<br>`src/App.tsx` (MODIFY) |
+
+> **Coordination Rule:** Slice 2 imports `getDefaultSortForCollection` from `../lib/sorting` (exact signature frozen in Section 12.3). Cross-slice `CollectionWorkspaceProps` are frozen in Section 12.4 so Slice 2 and Slice 3 compile and integrate cleanly with zero overlap.
+
+### 12.3 Slice 1 — Shared Sorting Module, Backend, Local Guest Store & Tests
+
+#### A. `src/lib/sorting.ts` (NEW)
+
+Must be **strictly browser- and server-safe** (zero Node.js built-ins, zero DOM/window globals, zero Express imports).
+
+##### Exported Types & Signatures
+```ts
+import type { CollectionField, CollectionItem, FieldType } from '../types';
+
+export interface DefaultSortConfig {
+  sortBy: string;
+  sortDir: 'asc' | 'desc';
+}
+
+export type SortableFieldMeta = Pick<
+  CollectionField,
+  'fieldKey' | 'catalogKey' | 'label' | 'fieldType'
+>;
+
+export function getScriptSortGroup(value: string): number;
+
+export function compareTextWithScriptOrder(a: string, b: string): number;
+
+export function getDefaultSortForCollection(
+  fields: readonly SortableFieldMeta[]
+): DefaultSortConfig;
+
+export function compareFieldValuesWithDirection(
+  aVal: unknown,
+  bVal: unknown,
+  fieldType: FieldType | string,
+  sortDir: 'asc' | 'desc'
+): number;
+
+export function sortCollectionItems<
+  T extends Pick<CollectionItem, 'id' | 'data' | 'createdAt' | 'updatedAt'>
+>(
+  items: readonly T[],
+  visibleFields: readonly SortableFieldMeta[],
+  sortBy: string,
+  sortDir: 'asc' | 'desc'
+): T[];
+```
+
+##### Exact Rules & Semantics
+
+1. **`getScriptSortGroup(value: string): number`**
+   - Strip leading whitespace and non-letter/non-number characters: `const stripped = value.trim().replace(/^[^\p{L}\p{N}]+/u, '');`
+   - Return:
+     - `4` if `!stripped` (pure punctuation/symbols or blank)
+     - `0` if `/^\p{N}/u.test(stripped)` (Numbers `0–9` and Unicode digits)
+     - `1` if `/^\p{Script=Cyrillic}/u.test(stripped)` (Cyrillic: Russian `А–Я`/`Ё`, Belarusian/Ukrainian `І`, `Ї`, `Є`, `Ў`, etc.)
+     - `2` if `/^\p{Script=Latin}/u.test(stripped)` (Latin: `A–Z`, accented Latin)
+     - `3` otherwise (Other scripts: Greek, CJK, Arabic, Hebrew, etc.)
+
+2. **`compareTextWithScriptOrder(a: string, b: string): number`**
+   - `const sa = a.trim(); const sb = b.trim();`
+   - `const groupA = getScriptSortGroup(sa); const groupB = getScriptSortGroup(sb);`
+   - If `groupA !== groupB`, return `groupA - groupB`.
+   - If `groupA === 4`, return `sa.localeCompare(sb, undefined, { numeric: true, sensitivity: 'base' })`.
+   - Choose locale: `const locale = groupA === 1 ? 'ru' : groupA === 2 ? 'en' : undefined;`
+   - Strip leading punctuation/quotes (`keyA = sa.replace(/^[^\p{L}\p{N}]+/u, '')`, `keyB = sb.replace(/^[^\p{L}\p{N}]+/u, '')`) so quoted titles like `«Метро 2033»` sort alphabetically under `М` (after `Адитя`, before `Том`) rather than before `А`.
+   - Compare `const primary = keyA.localeCompare(keyB, locale, { numeric: true, sensitivity: 'base' });`
+   - If `primary !== 0`, return `primary`; otherwise return `sa.localeCompare(sb, locale, { numeric: true, sensitivity: 'base' })`.
+
+3. **`getDefaultSortForCollection(fields: readonly SortableFieldMeta[]): DefaultSortConfig`**
+   - Restrict candidates to sortable fields: `const sortable = fields.filter((f) => f.fieldType !== 'image' && f.fieldType !== 'textarea');`
+   - Priority order:
+     1. Author: first field in `sortable` where `f.fieldKey === 'author' || f.catalogKey === 'author'` → `{ sortBy: f.fieldKey, sortDir: 'asc' }`.
+     2. Artist / Band / Brand: first field in `sortable` where `f.fieldKey === 'artist_or_band' || f.catalogKey === 'artist_or_band' || /\b(artist|band|brand)\b/i.test(f.label)` → `{ sortBy: f.fieldKey, sortDir: 'asc' }`.
+     3. Primary title: first field in `sortable` matching `f.fieldKey === 'name'`, else `f.fieldKey === 'album_title'`, else first `f.fieldType === 'text'` → `{ sortBy: f.fieldKey, sortDir: 'asc' }`.
+     4. Fallback → `{ sortBy: 'createdAt', sortDir: 'desc' }`.
+
+4. **`compareFieldValuesWithDirection(aVal, bVal, fieldType, sortDir)`**
+   - Empty check: `const isEmpty = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');`
+   - If `isEmpty(aVal) && isEmpty(bVal)` → return `0`.
+   - If `isEmpty(aVal)` → return `1` (**always last**, regardless of `'asc'` or `'desc'`).
+   - If `isEmpty(bVal)` → return `-1` (**always last**, regardless of `'asc'` or `'desc'`).
+   - Compute ascending base comparison `cmp`:
+     - `fieldType === 'number' || fieldType === 'currency'`: `const na = Number(aVal); const nb = Number(bVal);` if `Number.isFinite(na) && Number.isFinite(nb)`, `cmp = na - nb`; else `cmp = compareTextWithScriptOrder(String(aVal), String(bVal))`.
+     - `fieldType === 'boolean'`: `cmp = Number(Boolean(aVal)) - Number(Boolean(bVal))`.
+     - Otherwise (`text`, `textarea`, `select`, `date`, `url`): `cmp = compareTextWithScriptOrder(String(aVal), String(bVal))`.
+   - Return `sortDir === 'asc' ? cmp : -cmp`.
+
+5. **`sortCollectionItems(items, visibleFields, sortBy, sortDir)`**
+   - Returns a new sorted array (never mutates `items`).
+   - Build `fieldByKey = new Map(visibleFields.map((f) => [f.fieldKey, f]))`.
+   - Resolve `primaryTitleField` strictly from `visibleFields`: `name` → `album_title` → first `fieldType === 'text'` (non-image).
+   - `const dirMultiplier = sortDir === 'asc' ? 1 : -1;`
+   - Comparator `(a, b)`:
+     1. **Primary sort**:
+        - `sortBy === 'createdAt'`: `a.createdAt.localeCompare(b.createdAt) * dirMultiplier`
+        - `sortBy === 'updatedAt'`: `a.updatedAt.localeCompare(b.updatedAt) * dirMultiplier`
+        - Else look up `field = fieldByKey.get(sortBy)`:
+          - If `field && field.fieldType !== 'image'`: `compareFieldValuesWithDirection(a.data[sortBy], b.data[sortBy], field.fieldType, sortDir)`
+          - Else (unknown or Guest-hidden `sortBy`): `a.createdAt.localeCompare(b.createdAt) * dirMultiplier`
+     2. **Secondary tie-breaker** (when primary === `0`):
+        - If `primaryTitleField && sortBy !== primaryTitleField.fieldKey`:
+          - `compareFieldValuesWithDirection(a.data[primaryTitleField.fieldKey], b.data[primaryTitleField.fieldKey], primaryTitleField.fieldType, 'asc')`
+     3. **Final deterministic tie-breaker** (when still === `0`):
+        - `b.createdAt.localeCompare(a.createdAt)` (`createdAt DESC`), then `a.id.localeCompare(b.id)`.
+
+#### B. `src/server/items.ts` (MODIFY)
+In `GET /api/collections/:id/items`:
+1. Sort each facet list (`facets[field.fieldKey]`) using `compareTextWithScriptOrder`.
+2. Resolve sort parameters strictly from `visibleFields` (so Guests never infer or sort by `hiddenFromGuests` fields):
+   ```ts
+   const rawSortBy = typeof req.query.sortBy === 'string' ? req.query.sortBy.trim() : '';
+   const rawSortDir =
+     req.query.sortDir === 'asc' || req.query.sortDir === 'desc' ? req.query.sortDir : null;
+   const defaultSort = getDefaultSortForCollection(visibleFields);
+   const resolvedSortBy = rawSortBy || defaultSort.sortBy;
+   const resolvedSortDir: 'asc' | 'desc' = rawSortBy
+     ? (rawSortDir ?? 'desc')
+     : (rawSortDir ?? defaultSort.sortDir);
+   ```
+3. Replace inline sorting and local `compareFieldValues` with:
+   ```ts
+   filtered = sortCollectionItems(filtered, visibleFields, resolvedSortBy, resolvedSortDir);
+   ```
+
+#### C. `src/lib/localGuestStore.ts` (MODIFY)
+In `queryLocalItems`:
+1. Trim non-empty facet values (`String(val).trim()`) and sort each facet list using `compareTextWithScriptOrder`.
+2. Resolve `resolvedSortBy` / `resolvedSortDir` using the exact same `getDefaultSortForCollection(col.fields)` rule when `params.get('sortBy')` is omitted or empty.
+3. Replace inline sorting and local `compareFieldValues` with `sortCollectionItems(filtered, col.fields, resolvedSortBy, resolvedSortDir)`.
+
+#### D. `tests/unit/sorting.test.ts` (NEW) & `tests/integration/api.integration.mjs` (MODIFY)
+- **`tests/unit/sorting.test.ts`** must verify:
+  - `getScriptSortGroup`: digits (`0`), Russian/Belarusian/Ukrainian Cyrillic (`1`), ASCII & accented Latin (`2`), other scripts e.g. CJK/Greek (`3`), pure punctuation/empty (`4`), and leading quote/whitespace stripping (`«Метро 2033»` → `1`).
+  - `compareTextWithScriptOrder`: full ordering `2` < `10` < `1984` < `Адитя` < `Дмитрий` < `Ежик` < `Ёж` < `«Метро 2033»` < `Том` < `Іван` < `Asi Wind` < `Gergely Orosz` < `Magdalena` < `---`, plus case-insensitivity.
+  - `getDefaultSortForCollection`: Books (`author` `asc`), Vinyls (`artist_or_band` `asc`), custom `Brand` label (`asc`), Board Games (`name` `asc`), `album_title` (`asc`), first `text` fallback (`asc`), and image/textarea-only fallback (`createdAt` `desc`).
+  - `compareFieldValuesWithDirection`: empty values (`null`, `undefined`, `''`, `'   '`) always sorted last in both `asc` and `desc`; numeric/currency numeric sort; boolean sort; script-aware string sort.
+  - `sortCollectionItems`: does not mutate input; secondary ascending title tie-breaker for shared authors/artists; `createdAt DESC` final tie-breaker; unknown/hidden `sortBy` falls back safely.
+- **`tests/integration/api.integration.mjs`** must add assertions verifying:
+  - `GET /api/collections/:id/items` without `sortBy` on a Books collection defaults to `author` `asc`, sorting **Numbers → Cyrillic → Latin** with empty author last and secondary title ascending tie-breaker for books sharing an author.
+  - Facets (`facets.author`) are sorted **Numbers → Cyrillic → Latin**.
+  - When `author` is marked `hiddenFromGuests: true`, a read-only Guest calling `GET /api/collections/:id/items` (without `sortBy` or with `?sortBy=author`) does **NOT** sort by the hidden `author` field (falls back to visible primary title / `createdAt`), preserving Guest hidden-field privacy.
+
+---
+
+### 12.4 Slice 2 — `src/components/CollectionWorkspace.tsx` (MODIFY)
+
+#### Frozen Cross-Slice Prop Interface (Shared with Slice 3 `App.tsx`)
+```ts
+export interface CollectionWorkspaceProps {
+  collectionId: string;
+  currentUserId?: string;
+  addItemRequestNonce?: number;
+  showHeaderManageActions?: boolean;
+  onBack: () => void;
+  onOpenCustomize?: (collection: CollectionDetail) => void;
+  onItemCountChanged?: () => void;
+  onNotify: (message: string, tone?: 'success' | 'error') => void;
+  refreshTrigger: number;
+}
+```
+
+#### Exact Behavioral & UI Requirements
+
+1. **Safe `addItemRequestNonce` Handling (No Stale Auto-Open on Mount/Switch)**:
+   - Initialize `const lastHandledAddNonceRef = useRef(addItemRequestNonce ?? 0);` so remounting `CollectionWorkspace` for a new `collectionId` when `addItemRequestNonce > 0` NEVER opens the modal automatically.
+   - In `useEffect`:
+     ```ts
+     useEffect(() => {
+       if (
+         addItemRequestNonce !== undefined &&
+         addItemRequestNonce > lastHandledAddNonceRef.current &&
+         collection?.canEdit
+       ) {
+         lastHandledAddNonceRef.current = addItemRequestNonce;
+         setModalItem(null);
+       }
+     }, [addItemRequestNonce, collection?.canEdit]);
+     ```
+2. **Header Row Cleanup**:
+   - Default `showHeaderManageActions = false`.
+   - Remove `Add Item` from the workspace header completely (keep `Add First Item` inside the empty-collection CTA card).
+   - Render `Export CSV` and `Customize Structure` (if `onOpenCustomize` is provided) in the workspace header **ONLY** when `collection.canEdit && showHeaderManageActions` (i.e., Local Guest Mode). Registered users see a clean workspace header with no right-side action clutter.
+3. **Zero-Waterfall Smart Default Sorting**:
+   - Replace `sortBy`/`sortDir` state with `userSortBy: string | null` (`null` initially) and `userSortDir: 'asc' | 'desc' | null` (`null` initially), both reset to `null` when `collectionId` changes.
+   - Compute `defaultSort = useMemo(() => collection ? getDefaultSortForCollection(collection.fields) : { sortBy: 'createdAt', sortDir: 'desc' as const }, [collection]);`.
+   - Compute `effectiveSortBy = userSortBy ?? defaultSort.sortBy;` and `effectiveSortDir = userSortDir ?? defaultSort.sortDir;`.
+   - Inside `loadItems`:
+     - Only set `params.set('sortBy', userSortBy)` and `params.set('sortDir', userSortDir)` when `userSortBy !== null` / `userSortDir !== null`. (When both are `null`, omit `sortBy` and `sortDir` so the server resolves the identical default sort on the initial parallel fetch with zero waterfall.)
+     - `loadItems` dependency array includes `userSortBy, userSortDir` (and **NOT** `collection`).
+   - Sort `<select>` displays `value={effectiveSortBy}`. On change to `nextSortBy`:
+     - `setUserSortBy(nextSortBy);`
+     - `setUserSortDir(nextSortBy === 'createdAt' || nextSortBy === 'updatedAt' ? 'desc' : 'asc');`
+   - Direction toggle button displays `effectiveSortDir === 'asc' ? 'ASC' : 'DESC'`. On click:
+     - `setUserSortBy(effectiveSortBy);`
+     - `setUserSortDir(effectiveSortDir === 'asc' ? 'desc' : 'asc');`
+4. **Compact Single-Row Toolbar & Collapsible Filters Drawer**:
+   - Add `filtersOpen` state (`useState(false)`, reset to `false` on `collectionId` change).
+   - Compute:
+     ```ts
+     const hasFilterControls =
+       filterableFields.length > 0 ||
+       (collection.statusTrackingEnabled &&
+         collection.statusLabels.length > 0 &&
+         collection.trackedMembers.length > 0);
+
+     const activeNonSearchFilterCount =
+       Object.values(fieldFilters).filter(Boolean).length +
+       (statusUserId ? 1 : 0) +
+       (statusLabelId ? 1 : 0);
+     ```
+   - Single compact toolbar row (`flex flex-col lg:flex-row lg:items-center gap-2.5`):
+     1. Search input (`flex-1 min-w-0`),
+     2. Right controls group (`flex flex-wrap items-center gap-2 shrink-0`):
+        - Sort dropdown + `ASC`/`DESC` toggle,
+        - **`Filters`** toggle button (rendered when `hasFilterControls`):
+          - `aria-expanded={filtersOpen}`
+          - `onClick={() => setFiltersOpen((o) => !o)}`
+          - Shows `Filter` icon + `"Filters"` label + count pill (`activeNonSearchFilterCount`) when `activeNonSearchFilterCount > 0`.
+          - Active styling (`bg-stone-900 text-white border-stone-900`) when `filtersOpen || activeNonSearchFilterCount > 0`; inactive styling (`bg-stone-50 hover:bg-stone-100 text-stone-700 border-stone-200`).
+        - Grid / List view toggle,
+        - Compact item count badge (`px-2.5 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs font-semibold text-stone-600`) showing `itemsData?.total ?? collection.itemCount` (e.g., `337` or `12 / 337` when filtered).
+   - Collapsible filter drawer: rendered **ONLY** when `hasFilterControls && filtersOpen` (hidden by default!), containing dynamic field `<select>` filters, `Any Member` & status label `<select>` filters, and the `Reset` button when `hasActiveFilters`.
+
+---
+
+### 12.5 Slice 3 — Navbar, Settings Collections Panel & App Wiring
+
+#### A. `src/components/CollectionsManagementPanel.tsx` (NEW)
+
+##### Props Interface
+```ts
+export interface CollectionsManagementPanelProps {
+  collections: CollectionSummary[];
+  onOpenCustomize: (collection: CollectionDetail) => void;
+  onCreateCollection: () => void;
+  onNotify: (message: string, tone?: 'success' | 'error') => void;
+}
+```
+
+##### Behavior & UI Requirements
+- Orders collections via `sortCollectionsForTabs(collections)`.
+- Top bar: total collection count (`<N> collection(s)`) on left + **`+ New Collection`** button (`bg-stone-900 hover:bg-stone-800 text-white`) on right calling `onCreateCollection`.
+- Inline `role="alert"` error banner if fetching collection detail or exporting CSV fails.
+- Empty state when `collections.length === 0` with a `+ New Collection` button.
+- Per-collection card/row (`ul` list):
+  - Left: collection icon inside accent badge (`getAccentStyle(col.accentColor)` + `renderCollectionIcon(col.icon, 'w-4 h-4')`), collection name, Family/Personal pill, `<itemCount> items`, and `<fieldCount> fields`.
+  - Right (for `col.canEdit`):
+    - **`Customize Structure`** button: sets `loadingCustomizeId(col.id)`, fetches `GET /api/collections/${col.id}` (`apiRequest<{ collection: CollectionDetail }>`), resets loading state in `finally`, and calls `onOpenCustomize(res.collection)`. Displays `Loader2` spinner while loading that row.
+    - **`Export CSV`** button: sets `exportingCsvId(col.id)`, calls `downloadAuthenticatedFile(`/api/collections/${col.id}/export-csv`, `${col.name}.csv`)`, resets loading state in `finally`, and calls `onNotify('CSV exported.')`. Displays `Loader2` spinner while exporting that row.
+
+#### B. `src/components/SettingsPage.tsx` (MODIFY)
+1. Extend `SettingsTab`:
+   ```ts
+   export type SettingsTab = 'account' | 'collections' | 'tabs' | 'families' | 'guests' | 'admin';
+   ```
+2. Add `collections` entry to `SETTINGS_TAB_META`:
+   ```ts
+   collections: {
+     title: 'Collections',
+     subtitle: 'Customize collection fields and status labels, export CSV backups, or create new collections.',
+   },
+   ```
+3. Import `CollectionDetail` from `../types`, `Layers` from `lucide-react`, and `CollectionsManagementPanel` from `./CollectionsManagementPanel`.
+4. Extend `SettingsPageProps` with:
+   ```ts
+   onOpenCustomizeCollection: (detail: CollectionDetail) => void;
+   onCreateCollection: () => void;
+   ```
+5. Add `Collections` item to `navItems` directly below `Account & Security` (before `Navigation Tabs`) with `Layers` icon and `badge: collections.length` (`badgeTone: 'stone'`).
+6. When `effectiveTab === 'collections'`, render `<CollectionsManagementPanel collections={collections} onOpenCustomize={onOpenCustomizeCollection} onCreateCollection={onCreateCollection} onNotify={onNotify} />` inside the standard white section card.
+
+#### C. `src/components/Navbar.tsx` (MODIFY)
+1. Extend `NavbarProps` with:
+   ```ts
+   canAddItem?: boolean;
+   onAddItem?: () => void;
+   ```
+2. **Simplify Settings Header Title**:
+   - When `activeSettingsTab` is set, remove `Home / Settings /` completely and render only a subtle vertical divider (`<span className="h-5 w-px bg-stone-200 shrink-0" aria-hidden="true" />`) and `<span className="text-xs sm:text-sm font-semibold text-stone-900 truncate">{SETTINGS_TAB_META[activeSettingsTab].title}</span>`.
+3. **Top Bar `+ Add Item` Button**:
+   - Inside the right-side controls container, directly before the user profile button (or Local Guest controls), render when `canAddItem && onAddItem && !isReadOnlyGuest`:
+     - Button with `Plus` icon, `<span className="hidden sm:inline">Add Item</span>`, `<span className="sm:hidden">Add</span>`, `aria-label="Add Item"`, `title="Add Item"`, styled in `bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold rounded-xl px-3 sm:px-3.5 py-1.5 sm:py-2 shadow-xs transition-colors cursor-pointer shrink-0`.
+   - Ensure right-side user display name truncates cleanly on narrow mobile screens (`max-w-[84px] sm:max-w-[160px]`) so brand + `+ Add` + profile pill fits comfortably inside `390px` viewports with zero overflow.
+
+#### D. `src/App.tsx` (MODIFY)
+1. Add `const [addItemRequestNonce, setAddItemRequestNonce] = useState(0);`.
+2. Reset `setAddItemRequestNonce(0)` inside `handleSelectCollection`, `handleGoHome`, and `handleForcedLogout`.
+3. Compute:
+   ```ts
+   const canAddItem = Boolean(
+     !isOnSettings &&
+       activeCollectionId &&
+       principal.type !== 'guest' &&
+       activeCollectionSummary?.canEdit
+   );
+   ```
+4. Pass `canAddItem={canAddItem}` and `onAddItem={() => setAddItemRequestNonce((n) => n + 1)}` to `<Navbar>`.
+5. Pass `addItemRequestNonce={addItemRequestNonce}` and `showHeaderManageActions={principal.type === 'local_guest'}` to `<CollectionWorkspace>`.
+6. Pass `onOpenCustomizeCollection={(detail) => setBuilderTarget(detail)}` and `onCreateCollection={() => setBuilderTarget(null)}` to `<SettingsPage>`.
+7. In `CollectionBuilderModal`'s `onSaved(savedCol, isNew)`: when `isNew` is `true`, call `setSettingsTab(null)` before `setActiveCollectionId(savedCol.id)` so creating a collection from `Settings → Collections` closes Settings and opens the new collection immediately.
+
+### 12.6 Security & Privacy Invariants
+
+1. **Guest Hidden-Field / Sort-Oracle Protection**: `GET /api/collections/:id/items` passes **only `visibleFields`** into `getDefaultSortForCollection` and `sortCollectionItems`. A Guest can never trigger default or explicit sorting on a field with `hiddenFromGuests = true`.
+2. **Guest Read-Only Enforcement**: `canAddItem` is strictly `false` when `principal.type === 'guest'`; `Navbar` also guards with `!isReadOnlyGuest`; `SettingsPage` and `CollectionsManagementPanel` only render for `principal.type === 'user'`.
+3. **CSV Safety**: `CollectionsManagementPanel` delegates CSV downloads to the existing authenticated `/api/collections/:id/export-csv` endpoint (formula-escaped on the server via `src/lib/security.ts`).
+
+### 12.7 Edge Cases
+
+1. **Switching Collections After Clicking `+ Add Item`**: Remounting `CollectionWorkspace` initializes `lastHandledAddNonceRef` from the current `addItemRequestNonce` prop (and `App.tsx` resets it to `0`), ensuring the Create Item modal never opens unexpectedly on the new collection.
+2. **Collection With No Filterable Fields and Status Tracking Disabled**: `hasFilterControls` is `false` → `Filters` toggle button and filter drawer are omitted cleanly.
+3. **Active Filter Applied While Drawer Is Collapsed**: For example, clicking a Quick-Select status pill (`Reading`) while `filtersOpen === false` displays the active count badge (`1`) on the `Filters` button so the user always sees that a filter is active.
+4. **Local Guest Mode**: Has no `SettingsPage`, so `showHeaderManageActions={principal.type === 'local_guest'}` keeps `Export CSV` and `Customize Structure` accessible in `CollectionWorkspace` while `+ Add Item` appears in the top `Navbar`.
+5. **Leading Quotes & Accents**: Titles/authors like `«Метро 2033»`, `"1984"`, `Ёж`, `Іван`, `Émile` classify into the correct script group and collate cleanly without sorting ahead of `А` due to punctuation.
+
+### 12.8 Testable Acceptance Criteria
+
+1. **`npm run lint`** passes with zero TypeScript errors (`strict: true`).
+2. **`npm test`** passes including all new `tests/unit/sorting.test.ts` cases (`getScriptSortGroup`, `compareTextWithScriptOrder`, `getDefaultSortForCollection`, `compareFieldValuesWithDirection`, `sortCollectionItems`).
+3. **`npm run build`** succeeds cleanly.
+4. **PostgreSQL 16 Integration Suite** (`TEST_DATABASE_URL=... node --test 'tests/integration/api.integration.mjs'`) passes including default `author` `asc` Numbers → Cyrillic → Latin sorting, script-sorted facets, empty values last, and Guest hidden-field sort-oracle protection.
+5. **Desktop (`>= 1280px`) & Mobile (`~390×844`) Browser Verification**:
+   - Books Library defaults to `Author (ASC)` in Numbers → Cyrillic → Latin order with shared-author titles sorted ascending; Vinyl Records defaults to `Artist or Band (ASC)`.
+   - Filter dropdowns are hidden by default; clicking `Filters` expands/collapses them and shows the active non-search filter count badge.
+   - Workspace header omits `Export CSV`, `Customize Structure`, and `Add Item` for registered users; top `Navbar` displays `+ Add Item` (`+ Add` on `< sm`) beside the user name and opens Create Item for the active collection without stale auto-open on collection switch.
+   - Settings top `Navbar` displays only the active setting title (no `Home / Settings /` prefix); `Settings → Collections` provides working `Customize Structure`, `Export CSV`, and `+ New Collection` actions.
+
+

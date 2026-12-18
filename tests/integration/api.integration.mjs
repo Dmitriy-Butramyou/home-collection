@@ -1035,5 +1035,156 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
     assert.equal(fallbackList.status, 200);
     assert.equal(fallbackList.data.items[0].data.cover, extCoverUrl);
     assert.equal(fallbackList.data.items[0].localImages?.cover, undefined);
+
+    // 15. Script-Aware Default Sorting (Numbers -> Cyrillic -> Latin), Facet Collation & Guest Hidden-Field Sort-Oracle Protection
+    const sortColRes = await api(baseUrl, '/api/collections', {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        name: 'Script Sorting Books',
+        fields: [
+          { fieldKey: 'name', catalogKey: 'name', label: 'Title', fieldType: 'text', isRequired: true, showOnCard: true, isFilterable: false, hiddenFromGuests: false },
+          { fieldKey: 'author', catalogKey: 'author', label: 'Author', fieldType: 'text', isRequired: false, showOnCard: true, isFilterable: true, hiddenFromGuests: false },
+        ],
+      },
+    });
+    assert.equal(sortColRes.status, 201);
+    const sortColId = sortColRes.data.collection.id;
+
+    const booksToSeed = [
+      { name: 'Zebra Book', author: 'Magdalena' },
+      { name: 'Alpha Book', author: 'Asi Wind' },
+      { name: 'No Author Book' },
+      { name: 'Second Title', author: 'Дмитрий' },
+      { name: 'First Title', author: 'Дмитрий' },
+      { name: 'Number Author Book', author: '2Pac' },
+      { name: 'Metro Book', author: '«Метро» Автор' },
+      { name: 'Belarus Author Book', author: 'Іван' },
+    ];
+    for (const bookData of booksToSeed) {
+      const createdBook = await api(baseUrl, `/api/collections/${sortColId}/items`, {
+        method: 'POST',
+        token: tokenA,
+        body: { data: bookData },
+      });
+      assert.equal(createdBook.status, 201);
+    }
+
+    // Default sort (no sortBy / sortDir) resolves to author ASC: Numbers -> Cyrillic -> Latin, secondary title ASC, empty last
+    const defaultSorted = await api(baseUrl, `/api/collections/${sortColId}/items`, {
+      token: tokenA,
+    });
+    assert.equal(defaultSorted.status, 200);
+    assert.deepEqual(
+      defaultSorted.data.items.map((it) => it.data.name),
+      [
+        'Number Author Book',
+        'First Title',
+        'Second Title',
+        'Belarus Author Book',
+        'Metro Book',
+        'Alpha Book',
+        'Zebra Book',
+        'No Author Book',
+      ]
+    );
+    assert.deepEqual(defaultSorted.data.facets.author, [
+      '2Pac',
+      'Дмитрий',
+      'Іван',
+      '«Метро» Автор',
+      'Asi Wind',
+      'Magdalena',
+    ]);
+
+    // Explicit author DESC keeps empty author last while reversing non-empty authors (and keeping secondary title ASC)
+    const descSorted = await api(
+      baseUrl,
+      `/api/collections/${sortColId}/items?sortBy=author&sortDir=desc`,
+      { token: tokenA }
+    );
+    assert.equal(descSorted.status, 200);
+    assert.deepEqual(
+      descSorted.data.items.map((it) => it.data.name),
+      [
+        'Zebra Book',
+        'Alpha Book',
+        'Metro Book',
+        'Belarus Author Book',
+        'First Title',
+        'Second Title',
+        'Number Author Book',
+        'No Author Book',
+      ]
+    );
+
+    // Mark author as hiddenFromGuests: true and verify Guest default & explicit sort NEVER sort by hidden author
+    const hideAuthorRes = await api(baseUrl, `/api/collections/${sortColId}`, {
+      method: 'PUT',
+      token: tokenA,
+      body: {
+        fields: [
+          { fieldKey: 'name', catalogKey: 'name', label: 'Title', fieldType: 'text', isRequired: true, showOnCard: true, isFilterable: false, hiddenFromGuests: false },
+          { fieldKey: 'author', catalogKey: 'author', label: 'Author', fieldType: 'text', isRequired: false, showOnCard: true, isFilterable: true, hiddenFromGuests: true },
+        ],
+      },
+    });
+    assert.equal(hideAuthorRes.status, 200);
+
+    const sortGuestCreate = await api(baseUrl, '/api/guests', {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        username: 'sort_guest',
+        displayName: 'Sort Guest',
+        password: 'guestpassword123',
+        collectionIds: [sortColId],
+      },
+    });
+    assert.equal(sortGuestCreate.status, 201);
+    const sortGuestLogin = await api(baseUrl, '/api/auth/guest-login', {
+      method: 'POST',
+      body: { username: 'sort_guest', password: 'guestpassword123' },
+    });
+    assert.equal(sortGuestLogin.status, 200);
+    const sortGuestToken = sortGuestLogin.data.token;
+
+    // Guest default sort resolves strictly from visibleFields -> name ASC (never hidden author)
+    const guestDefaultSorted = await api(baseUrl, `/api/collections/${sortColId}/items`, {
+      token: sortGuestToken,
+    });
+    assert.equal(guestDefaultSorted.status, 200);
+    assert.equal('author' in guestDefaultSorted.data.facets, false);
+    assert.equal(
+      guestDefaultSorted.data.items.every((it) => !('author' in it.data)),
+      true
+    );
+    assert.deepEqual(
+      guestDefaultSorted.data.items.map((it) => it.data.name),
+      [
+        'Alpha Book',
+        'Belarus Author Book',
+        'First Title',
+        'Metro Book',
+        'No Author Book',
+        'Number Author Book',
+        'Second Title',
+        'Zebra Book',
+      ]
+    );
+
+    // Guest attempting ?sortBy=author&sortDir=asc MUST NOT sort by hidden author (no sort-oracle leak)
+    const guestOracleSort = await api(
+      baseUrl,
+      `/api/collections/${sortColId}/items?sortBy=author&sortDir=asc`,
+      { token: sortGuestToken }
+    );
+    assert.equal(guestOracleSort.status, 200);
+    assert.notDeepEqual(
+      guestOracleSort.data.items.map((it) => it.data.name),
+      defaultSorted.data.items.map((it) => it.data.name),
+      'Guest explicit ?sortBy=author must not leak hidden field ordering'
+    );
   });
 });
+

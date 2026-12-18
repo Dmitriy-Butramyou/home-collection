@@ -71,6 +71,7 @@ export default function App() {
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
 
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
+  const [addItemRequestNonce, setAddItemRequestNonce] = useState(0);
   const [workspaceRefreshTick, setWorkspaceRefreshTick] = useState(0);
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register' | undefined>(
     undefined
@@ -110,6 +111,7 @@ export default function App() {
     setCollections([]);
     setPendingUsersCount(0);
     setActiveCollectionId(null);
+    setAddItemRequestNonce(0);
     setBuilderTarget(undefined);
     setSettingsTab(null);
     setOfferLocalImport(false);
@@ -275,6 +277,7 @@ export default function App() {
     setFamilies([]);
     setCollections([]);
     setActiveCollectionId(null);
+    setAddItemRequestNonce(0);
     setBuilderTarget(undefined);
     setAuthInitialMode(targetMode);
   };
@@ -326,11 +329,13 @@ export default function App() {
 
   const handleSelectCollection = useCallback((id: string) => {
     setSettingsTab(null);
+    setAddItemRequestNonce(0);
     setActiveCollectionId(id);
   }, []);
 
   const handleGoHome = useCallback(() => {
     setSettingsTab(null);
+    setAddItemRequestNonce(0);
     setActiveCollectionId(null);
     refreshProfileAndCollections();
   }, [refreshProfileAndCollections]);
@@ -402,6 +407,12 @@ export default function App() {
   const localGuestCounts = offerLocalImport ? getLocalGuestCounts() : { collections: 0, items: 0 };
 
   const isOnSettings = settingsTab !== null && principal.type === 'user';
+  const canAddItem = Boolean(
+    !isOnSettings &&
+      activeCollectionId &&
+      principal.type !== 'guest' &&
+      activeCollectionSummary?.canEdit
+  );
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-stone-900 pb-20 md:pb-0">
@@ -412,9 +423,14 @@ export default function App() {
         activeCollectionName={isOnSettings ? null : activeCollectionSummary?.name ?? null}
         activeSettingsTab={isOnSettings ? settingsTab : null}
         pendingUsersCount={pendingUsersCount}
+        canAddItem={canAddItem}
+        onAddItem={() => setAddItemRequestNonce((n) => n + 1)}
         onGoHome={handleGoHome}
         onSelectCollection={handleSelectCollection}
-        onOpenSettings={(tab) => setSettingsTab(tab || 'account')}
+        onOpenSettings={(tab) => {
+          setAddItemRequestNonce(0);
+          setSettingsTab(tab || 'account');
+        }}
         onPromptSignUp={() => handleExitLocalGuest('register')}
         onLogout={handleLogout}
       />
@@ -441,6 +457,8 @@ export default function App() {
           }}
           onCollectionsChanged={refreshProfileAndCollections}
           onTabPreferencesOptimisticChange={handleOptimisticTabPreferences}
+          onOpenCustomizeCollection={(detail) => setBuilderTarget(detail)}
+          onCreateCollection={() => setBuilderTarget(null)}
           onPendingCountChanged={setPendingUsersCount}
           onAccountDeleted={() => {
             handleForcedLogout();
@@ -505,7 +523,10 @@ export default function App() {
               key={activeCollectionId}
               collectionId={activeCollectionId}
               currentUserId={principal.id}
+              addItemRequestNonce={addItemRequestNonce}
+              showHeaderManageActions={principal.type === 'local_guest'}
               onBack={() => {
+                setAddItemRequestNonce(0);
                 setActiveCollectionId(null);
                 refreshProfileAndCollections();
               }}
@@ -540,6 +561,8 @@ export default function App() {
               refreshProfileAndCollections();
               setWorkspaceRefreshTick((t) => t + 1);
               if (isNew) {
+                setSettingsTab(null);
+                setAddItemRequestNonce(0);
                 setActiveCollectionId(savedCol.id);
                 notify(`Created "${savedCol.name}"!`);
               } else {
@@ -549,6 +572,7 @@ export default function App() {
             onDeleted={(deletedId) => {
               setBuilderTarget(undefined);
               if (activeCollectionId === deletedId) {
+                setAddItemRequestNonce(0);
                 setActiveCollectionId(null);
               }
               refreshProfileAndCollections();
@@ -566,7 +590,10 @@ export default function App() {
         pendingUsersCount={pendingUsersCount}
         onGoHome={handleGoHome}
         onSelectCollection={handleSelectCollection}
-        onOpenSettings={(tab) => setSettingsTab(tab || 'account')}
+        onOpenSettings={(tab) => {
+          setAddItemRequestNonce(0);
+          setSettingsTab(tab || 'account');
+        }}
       />
 
       {/* Toast Notification */}
