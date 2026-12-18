@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   KeyRound,
+  Layers,
   Loader2,
   LogOut,
   Mail,
@@ -21,20 +22,33 @@ import { apiRequest, ApiError } from '../lib/api';
 import type {
   AuthPrincipal,
   BasicFamily,
+  CollectionDetail,
   CollectionSummary,
   TabPreferenceInput,
 } from '../types';
 import { AdminUsersModal } from './AdminUsersModal';
+import { CollectionsManagementPanel } from './CollectionsManagementPanel';
 import { FamilyModal } from './FamilyModal';
 import { GuestAccessModal } from './GuestAccessModal';
 import { TabPreferencesPanel } from './TabPreferencesPanel';
 
-export type SettingsTab = 'account' | 'tabs' | 'families' | 'guests' | 'admin';
+export type SettingsTab =
+  | 'account'
+  | 'collections'
+  | 'tabs'
+  | 'families'
+  | 'guests'
+  | 'admin';
 
 export const SETTINGS_TAB_META: Record<SettingsTab, { title: string; subtitle: string }> = {
   account: {
     title: 'Account & Security',
     subtitle: 'Update your profile details, change your password, or permanently delete your account.',
+  },
+  collections: {
+    title: 'Collections',
+    subtitle:
+      'Customize collection fields and status labels, export CSV backups, or create new collections.',
   },
   tabs: {
     title: 'Navigation Tabs',
@@ -67,6 +81,8 @@ interface SettingsPageProps {
   onFamiliesChanged: () => void;
   onCollectionsChanged?: () => Promise<void> | void;
   onTabPreferencesOptimisticChange?: (tabs: TabPreferenceInput[]) => void;
+  onOpenCustomizeCollection?: (detail: CollectionDetail) => void;
+  onCreateCollection?: () => void;
   onPendingCountChanged: (nextPendingCount: number) => void;
   onAccountDeleted: () => void;
   onLogout: () => void;
@@ -85,6 +101,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onFamiliesChanged,
   onCollectionsChanged,
   onTabPreferencesOptimisticChange,
+  onOpenCustomizeCollection,
+  onCreateCollection,
   onPendingCountChanged,
   onAccountDeleted,
   onLogout,
@@ -211,6 +229,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       id: 'account',
       label: 'Account & Security',
       icon: <UserCog className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'collections',
+      label: 'Collections',
+      icon: <Layers className="w-4 h-4 shrink-0 text-stone-700" />,
+      badge: collections.length,
+      badgeTone: 'stone',
     },
     {
       id: 'tabs',
@@ -624,6 +649,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   </form>
                 )}
               </div>
+            </div>
+          )}
+
+          {effectiveTab === 'collections' && (
+            <div className="p-5 sm:p-6 rounded-2xl bg-white border border-stone-200/80 shadow-2xs">
+              <CollectionsManagementPanel
+                collections={collections}
+                onOpenCustomize={(detail) => onOpenCustomizeCollection?.(detail)}
+                onCreateCollection={() => onCreateCollection?.()}
+                onNotify={onNotify}
+              />
             </div>
           )}
 

@@ -12,6 +12,11 @@ import {
   type StatusColor,
 } from '../lib/fieldCatalog';
 import { escapeCsvCell, isSafeCoverUrl, isUuid, normalizeExternalCoverUrl } from '../lib/security';
+import {
+  compareTextWithScriptOrder,
+  getDefaultSortForCollection,
+  sortCollectionItems,
+} from '../lib/sorting';
 import { buildStatusOverview } from '../lib/statusProgress';
 import { deleteLocalUploadByUrl, parseLocalUploadUrl } from '../lib/uploads';
 import type { CollectionStatusOverview } from '../types';
@@ -222,30 +227,6 @@ function matchesSearchQuery(
   return false;
 }
 
-function compareFieldValues(
-  a: unknown,
-  b: unknown,
-  fieldType: string
-): number {
-  const aEmpty = a === null || a === undefined || a === '';
-  const bEmpty = b === null || b === undefined || b === '';
-  if (aEmpty && bEmpty) return 0;
-  if (aEmpty) return 1;
-  if (bEmpty) return -1;
-
-  if (fieldType === 'number' || fieldType === 'currency') {
-    const na = Number(a);
-    const nb = Number(b);
-    if (Number.isFinite(na) && Number.isFinite(nb)) {
-      return na - nb;
-    }
-  }
-  if (fieldType === 'boolean') {
-    return Number(Boolean(a)) - Number(Boolean(b));
-  }
-  return String(a).localeCompare(String(b), undefined, { sensitivity: 'base', numeric: true });
-}
-
 export function registerItemRoutes(app: Express): void {
   // GET /api/collections/:id/items
   app.get('/api/collections/:id/items', requireAuth, async (req: Request, res: Response) => {
@@ -314,9 +295,7 @@ export function registerItemRoutes(app: Express): void {
             distinct.add(String(val).trim());
           }
         }
-        facets[field.fieldKey] = Array.from(distinct).sort((a, b) =>
-          a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
-        );
+        facets[field.fieldKey] = Array.from(distinct).sort(compareTextWithScriptOrder);
       }
 
       // Parse search & filters
@@ -385,24 +364,17 @@ export function registerItemRoutes(app: Express): void {
         return true;
       });
 
-      // Sorting
-      const sortBy = typeof req.query.sortBy === 'string' ? req.query.sortBy.trim() : 'createdAt';
-      const sortDir = req.query.sortDir === 'asc' ? 'asc' : 'desc';
-      const multiplier = sortDir === 'asc' ? 1 : -1;
+      // Sorting (strictly resolved from visibleFields so Guests never sort by hidden fields)
+      const rawSortBy = typeof req.query.sortBy === 'string' ? req.query.sortBy.trim() : '';
+      const rawSortDir =
+        req.query.sortDir === 'asc' || req.query.sortDir === 'desc' ? req.query.sortDir : null;
+      const defaultSort = getDefaultSortForCollection(visibleFields);
+      const resolvedSortBy = rawSortBy || defaultSort.sortBy;
+      const resolvedSortDir: 'asc' | 'desc' = rawSortBy
+        ? (rawSortDir ?? 'desc')
+        : (rawSortDir ?? defaultSort.sortDir);
 
-      filtered = [...filtered].sort((a, b) => {
-        if (sortBy === 'createdAt') {
-          return a.createdAt.localeCompare(b.createdAt) * multiplier;
-        }
-        if (sortBy === 'updatedAt') {
-          return a.updatedAt.localeCompare(b.updatedAt) * multiplier;
-        }
-        const field = visibleFieldByKey.get(sortBy);
-        if (field) {
-          return compareFieldValues(a.data[sortBy], b.data[sortBy], field.fieldType) * multiplier;
-        }
-        return a.createdAt.localeCompare(b.createdAt) * multiplier;
-      });
+      filtered = sortCollectionItems(filtered, visibleFields, resolvedSortBy, resolvedSortDir);
 
       // Summary stats for visible currency fields over filtered items
       const currencySummaries: Array<{

@@ -3,6 +3,11 @@ import {
   type CollectionFieldDefinition,
   type StatusColor,
 } from './fieldCatalog';
+import {
+  compareTextWithScriptOrder,
+  getDefaultSortForCollection,
+  sortCollectionItems,
+} from './sorting';
 import { buildStatusOverview } from './statusProgress';
 import type {
   AuthPrincipal,
@@ -616,26 +621,6 @@ export function deleteLocalCollection(collectionId: string): { ok: true } {
   return { ok: true };
 }
 
-function compareFieldValues(a: unknown, b: unknown, fieldType: string): number {
-  const aEmpty = a === null || a === undefined || a === '';
-  const bEmpty = b === null || b === undefined || b === '';
-  if (aEmpty && bEmpty) return 0;
-  if (aEmpty) return 1;
-  if (bEmpty) return -1;
-
-  if (fieldType === 'number' || fieldType === 'currency') {
-    const na = Number(a);
-    const nb = Number(b);
-    if (Number.isFinite(na) && Number.isFinite(nb)) {
-      return na - nb;
-    }
-  }
-  if (fieldType === 'boolean') {
-    return Number(Boolean(a)) - Number(Boolean(b));
-  }
-  return String(a).localeCompare(String(b), undefined, { sensitivity: 'base', numeric: true });
-}
-
 export function queryLocalItems(
   collectionId: string,
   params: URLSearchParams
@@ -657,12 +642,10 @@ export function queryLocalItems(
     for (const item of allItems) {
       const val = item.data[field.fieldKey];
       if (val !== null && val !== undefined && String(val).trim() !== '') {
-        values.add(String(val));
+        values.add(String(val).trim());
       }
     }
-    facets[field.fieldKey] = Array.from(values).sort((a, b) =>
-      a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })
-    );
+    facets[field.fieldKey] = Array.from(values).sort(compareTextWithScriptOrder);
   }
 
   const searchLower = (params.get('q') || '').trim().toLowerCase();
@@ -714,27 +697,21 @@ export function queryLocalItems(
     return true;
   });
 
-  const sortBy = (params.get('sortBy') || 'createdAt').trim();
-  const sortDir = params.get('sortDir') === 'asc' ? 1 : -1;
-  const sortField = col.fields.find((f) => f.fieldKey === sortBy);
+  const rawSortBy = (params.get('sortBy') || '').trim();
+  const sortDirParam = params.get('sortDir');
+  const rawSortDir = sortDirParam === 'asc' || sortDirParam === 'desc' ? sortDirParam : null;
+  const defaultSort = getDefaultSortForCollection(col.fields);
+  const resolvedSortBy = rawSortBy || defaultSort.sortBy;
+  const resolvedSortDir: 'asc' | 'desc' = rawSortBy
+    ? (rawSortDir ?? 'desc')
+    : (rawSortDir ?? defaultSort.sortDir);
 
-  filtered.sort((a, b) => {
-    if (sortBy === 'createdAt') {
-      return (Date.parse(a.createdAt) - Date.parse(b.createdAt)) * sortDir;
-    }
-    if (sortBy === 'updatedAt') {
-      return (Date.parse(a.updatedAt) - Date.parse(b.updatedAt)) * sortDir;
-    }
-    if (sortField) {
-      return compareFieldValues(a.data[sortBy], b.data[sortBy], sortField.fieldType) * sortDir;
-    }
-    return 0;
-  });
+  const sorted = sortCollectionItems(filtered, col.fields, resolvedSortBy, resolvedSortDir);
 
   const page = Math.max(1, Number(params.get('page')) || 1);
   const pageSize = Math.min(500, Math.max(1, Number(params.get('pageSize')) || 500));
   const start = (page - 1) * pageSize;
-  const paged = filtered.slice(start, start + pageSize);
+  const paged = sorted.slice(start, start + pageSize);
 
   const currencyFields: CurrencyFieldSummary[] = col.fields
     .filter((f) => f.fieldType === 'currency')

@@ -20,6 +20,7 @@ import {
   getPrimaryTitleField,
   renderCollectionIcon,
 } from '../lib/collectionUi';
+import { getDefaultSortForCollection } from '../lib/sorting';
 import type {
   CollectionDetail,
   CollectionItem,
@@ -33,8 +34,10 @@ import { StatusProgressDashboard } from './StatusProgressDashboard';
 export interface CollectionWorkspaceProps {
   collectionId: string;
   currentUserId?: string;
+  addItemRequestNonce?: number;
+  showHeaderManageActions?: boolean;
   onBack: () => void;
-  onOpenCustomize: (collection: CollectionDetail) => void;
+  onOpenCustomize?: (collection: CollectionDetail) => void;
   onItemCountChanged?: () => void;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
   refreshTrigger: number;
@@ -51,6 +54,8 @@ function getLocalTodayDateString(): string {
 export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
   collectionId,
   currentUserId,
+  addItemRequestNonce,
+  showHeaderManageActions = false,
   onBack,
   onOpenCustomize,
   onItemCountChanged,
@@ -70,13 +75,16 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
   const [statusUserId, setStatusUserId] = useState('');
   const [statusLabelId, setStatusLabelId] = useState('');
   const [activeProgressMemberId, setActiveProgressMemberId] = useState('');
-  const [sortBy, setSortBy] = useState('createdAt');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [userSortBy, setUserSortBy] = useState<string | null>(null);
+  const [userSortDir, setUserSortDir] = useState<'asc' | 'desc' | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
   // Item modal
   const [modalItem, setModalItem] = useState<CollectionItem | null | undefined>(undefined);
   // undefined = closed, null = create, CollectionItem = view/edit
+
+  const lastHandledAddNonceRef = useRef(addItemRequestNonce ?? 0);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -85,18 +93,36 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Reset filters and active member when switching collections
+  // Reset filters, sort override, drawer, and active member when switching collections
   useEffect(() => {
     setItemsData(null);
+    setModalItem(undefined);
     setSearchInput('');
     setDebouncedSearch('');
     setFieldFilters({});
     setStatusUserId('');
     setStatusLabelId('');
     setActiveProgressMemberId('');
-    setSortBy('createdAt');
-    setSortDir('desc');
+    setUserSortBy(null);
+    setUserSortDir(null);
+    setFiltersOpen(false);
   }, [collectionId]);
+
+  useEffect(() => {
+    if (addItemRequestNonce === undefined) return;
+    if (addItemRequestNonce < lastHandledAddNonceRef.current) {
+      lastHandledAddNonceRef.current = addItemRequestNonce;
+      return;
+    }
+    if (
+      addItemRequestNonce > lastHandledAddNonceRef.current &&
+      collection?.id === collectionId &&
+      collection.canEdit
+    ) {
+      lastHandledAddNonceRef.current = addItemRequestNonce;
+      setModalItem(null);
+    }
+  }, [addItemRequestNonce, collection?.id, collection?.canEdit, collectionId]);
 
   const collectionReqIdRef = useRef(0);
   const itemsReqIdRef = useRef(0);
@@ -139,8 +165,8 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
       }
       if (statusUserId) params.set('statusUserId', statusUserId);
       if (statusLabelId) params.set('statusLabelId', statusLabelId);
-      params.set('sortBy', sortBy);
-      params.set('sortDir', sortDir);
+      if (userSortBy !== null) params.set('sortBy', userSortBy);
+      if (userSortDir !== null) params.set('sortDir', userSortDir);
       params.set('pageSize', '500');
 
       const res = await apiRequest<ItemsResponse>(
@@ -162,8 +188,8 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
     fieldFilters,
     statusUserId,
     statusLabelId,
-    sortBy,
-    sortDir,
+    userSortBy,
+    userSortDir,
     onNotify,
   ]);
 
@@ -200,6 +226,16 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
     }
     return statusMembers[0]?.userId ?? '';
   }, [statusMembers, activeProgressMemberId, currentUserId]);
+
+  const defaultSort = useMemo(
+    () =>
+      collection && collection.id === collectionId
+        ? getDefaultSortForCollection(collection.fields)
+        : { sortBy: 'createdAt', sortDir: 'desc' as const },
+    [collection, collectionId]
+  );
+  const effectiveSortBy = userSortBy ?? defaultSort.sortBy;
+  const effectiveSortDir = userSortDir ?? defaultSort.sortDir;
 
   const updateItemStatus = async (
     itemId: string,
@@ -360,6 +396,27 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
   );
   const currencyFields = itemsData?.summary.currencyFields ?? [];
 
+  const hasStatusFilterControls =
+    collection.statusTrackingEnabled &&
+    collection.statusLabels.length > 0 &&
+    collection.trackedMembers.length > 0;
+  const hasFilterControls = filterableFields.length > 0 || hasStatusFilterControls;
+  const populatedFilterableFields = filterableFields
+    .map((field) => {
+      const options =
+        field.fieldType === 'boolean'
+          ? ['true', 'false']
+          : itemsData?.facets?.[field.fieldKey]?.length
+            ? itemsData.facets[field.fieldKey]
+            : field.options;
+      return { field, options };
+    })
+    .filter(({ options }) => Boolean(options && options.length > 0));
+  const activeNonSearchFilterCount =
+    Object.values(fieldFilters).filter(Boolean).length +
+    (statusUserId ? 1 : 0) +
+    (statusLabelId ? 1 : 0);
+
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Header Row */}
@@ -403,8 +460,8 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Action buttons (hidden for Guests) */}
-        {collection.canEdit && (
+        {/* Management actions (shown only in Local Guest Mode; registered users manage in Settings) */}
+        {collection.canEdit && showHeaderManageActions && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
@@ -414,22 +471,16 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
               <Download className="w-3.5 h-3.5" />
               Export CSV
             </button>
-            <button
-              type="button"
-              onClick={() => onOpenCustomize(collection)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-stone-200 hover:border-stone-300 text-stone-700 text-xs font-semibold transition-colors cursor-pointer"
-            >
-              <Settings2 className="w-3.5 h-3.5" />
-              Customize Structure
-            </button>
-            <button
-              type="button"
-              onClick={() => setModalItem(null)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Add Item
-            </button>
+            {onOpenCustomize && (
+              <button
+                type="button"
+                onClick={() => onOpenCustomize(collection)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-stone-200 hover:border-stone-300 text-stone-700 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Settings2 className="w-3.5 h-3.5" />
+                Customize Structure
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -501,23 +552,24 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
         />
       )}
 
-      {/* Search, Dynamic Filter Bar, Sort & View Mode */}
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-4 space-y-3 shadow-xs">
-        <div className="flex flex-col md:flex-row gap-3">
+      {/* Compact Single-Row Toolbar & Collapsible Filter Drawer */}
+      <div className="bg-white border border-stone-200/90 rounded-2xl p-3 sm:p-3.5 space-y-3 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
           {/* In-collection search */}
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder={`Search inside ${collection.name}...`}
-              className="w-full pl-10 pr-9 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15 focus:bg-white"
+              className="w-full pl-10 pr-9 py-2 bg-stone-50 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15 focus:bg-white"
             />
             {searchInput && (
               <button
                 type="button"
                 onClick={() => setSearchInput('')}
+                aria-label="Clear search"
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-700 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
@@ -525,13 +577,20 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
             )}
           </div>
 
-          {/* Sort & View Toggle */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Sort, Filters Toggle, View Toggle & Item Count */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <div className="inline-flex items-center bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-1.5 gap-1.5">
-              <ArrowUpDown className="w-3.5 h-3.5 text-stone-400" />
+              <ArrowUpDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
               <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
+                aria-label="Sort items by"
+                value={effectiveSortBy}
+                onChange={(e) => {
+                  const nextSortBy = e.target.value;
+                  setUserSortBy(nextSortBy);
+                  setUserSortDir(
+                    nextSortBy === 'createdAt' || nextSortBy === 'updatedAt' ? 'desc' : 'asc'
+                  );
+                }}
                 className="bg-transparent text-xs font-semibold text-stone-700 focus:outline-none cursor-pointer"
               >
                 <option value="createdAt">Date Added</option>
@@ -544,13 +603,38 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
               </select>
               <button
                 type="button"
-                onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+                onClick={() => {
+                  setUserSortBy(effectiveSortBy);
+                  setUserSortDir(effectiveSortDir === 'asc' ? 'desc' : 'asc');
+                }}
                 className="px-1.5 py-0.5 rounded-md bg-white border border-stone-200 text-[11px] font-bold text-stone-600 hover:text-stone-900 cursor-pointer"
                 title="Toggle sort direction"
+                aria-label={`Sort direction: ${effectiveSortDir === 'asc' ? 'ascending' : 'descending'}`}
               >
-                {sortDir === 'asc' ? 'ASC' : 'DESC'}
+                {effectiveSortDir === 'asc' ? 'ASC' : 'DESC'}
               </button>
             </div>
+
+            {hasFilterControls && (
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                onClick={() => setFiltersOpen((o) => !o)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-900/30 ${
+                  filtersOpen || activeNonSearchFilterCount > 0
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
+                    : 'bg-stone-50 hover:bg-stone-100 text-stone-700 border-stone-200'
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5 shrink-0" />
+                <span>Filters</span>
+                {activeNonSearchFilterCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-amber-300 text-stone-950 text-[10px] font-bold tabular-nums leading-none">
+                    {activeNonSearchFilterCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             <div className="inline-flex bg-stone-100 p-1 rounded-xl border border-stone-200/80">
               <button
@@ -578,28 +662,26 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
                 <List className="w-4 h-4" />
               </button>
             </div>
+
+            <div
+              className="px-2.5 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs font-semibold text-stone-600 tabular-nums shrink-0"
+              title={
+                hasActiveFilters && itemsData
+                  ? `Showing ${itemsData.total} of ${itemsData.totalUnfiltered} items`
+                  : `${itemsData?.total ?? collection.itemCount} items`
+              }
+            >
+              {hasActiveFilters && itemsData
+                ? `${itemsData.total} / ${itemsData.totalUnfiltered}`
+                : `${itemsData?.total ?? collection.itemCount}`}
+            </div>
           </div>
         </div>
 
-        {/* Dynamic Field Filters & Member Status Filter */}
-        {(filterableFields.length > 0 ||
-          (collection.statusTrackingEnabled && collection.statusLabels.length > 0)) && (
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-100">
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-stone-400 mr-1">
-              <Filter className="w-3 h-3" />
-              Filters
-            </span>
-
-            {filterableFields.map((field) => {
-              const options =
-                field.fieldType === 'boolean'
-                  ? ['true', 'false']
-                  : itemsData?.facets?.[field.fieldKey]?.length
-                    ? itemsData.facets[field.fieldKey]
-                    : field.options;
-
-              if (!options || options.length === 0) return null;
-
+        {/* Collapsible Filter Drawer */}
+        {hasFilterControls && filtersOpen && (
+          <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-stone-100">
+            {populatedFilterableFields.map(({ field, options }) => {
               const currentVal = fieldFilters[field.fieldKey] || '';
               return (
                 <select
@@ -627,53 +709,55 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
               );
             })}
 
-            {collection.statusTrackingEnabled &&
-              collection.statusLabels.length > 0 &&
-              collection.trackedMembers.length > 0 && (
-                <>
-                  <select
-                    value={statusUserId}
-                    onChange={(e) => {
-                      const nextUserId = e.target.value;
-                      setStatusUserId(nextUserId);
-                      if (nextUserId) {
-                        setActiveProgressMemberId(nextUserId);
-                      }
-                    }}
-                    className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium cursor-pointer focus:outline-none ${
-                      statusUserId
-                        ? 'bg-amber-900 text-white border-amber-900'
-                        : 'bg-amber-50/70 text-amber-900 border-amber-200'
-                    }`}
-                  >
-                    <option value="">Any Member</option>
-                    {collection.trackedMembers.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.displayName}
-                      </option>
-                    ))}
-                  </select>
+            {hasStatusFilterControls && (
+              <>
+                <select
+                  value={statusUserId}
+                  onChange={(e) => {
+                    const nextUserId = e.target.value;
+                    setStatusUserId(nextUserId);
+                    if (nextUserId) {
+                      setActiveProgressMemberId(nextUserId);
+                    }
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium cursor-pointer focus:outline-none ${
+                    statusUserId
+                      ? 'bg-amber-900 text-white border-amber-900'
+                      : 'bg-amber-50/70 text-amber-900 border-amber-200'
+                  }`}
+                >
+                  <option value="">Any Member</option>
+                  {collection.trackedMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.displayName}
+                    </option>
+                  ))}
+                </select>
 
-                  <select
-                    value={statusLabelId}
-                    onChange={(e) => setStatusLabelId(e.target.value)}
-                    className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium cursor-pointer focus:outline-none ${
-                      statusLabelId
-                        ? 'bg-amber-900 text-white border-amber-900'
-                        : 'bg-amber-50/70 text-amber-900 border-amber-200'
-                    }`}
-                  >
-                    <option value="">{collection.statusTrackerName}: All</option>
-                    {collection.statusLabels.map((l) =>
-                      l.id ? (
-                        <option key={l.id} value={l.id}>
-                          {l.label}
-                        </option>
-                      ) : null
-                    )}
-                  </select>
-                </>
-              )}
+                <select
+                  value={statusLabelId}
+                  onChange={(e) => setStatusLabelId(e.target.value)}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium cursor-pointer focus:outline-none ${
+                    statusLabelId
+                      ? 'bg-amber-900 text-white border-amber-900'
+                      : 'bg-amber-50/70 text-amber-900 border-amber-200'
+                  }`}
+                >
+                  <option value="">{collection.statusTrackerName}: All</option>
+                  {collection.statusLabels.map((l) =>
+                    l.id ? (
+                      <option key={l.id} value={l.id}>
+                        {l.label}
+                      </option>
+                    ) : null
+                  )}
+                </select>
+              </>
+            )}
+
+            {populatedFilterableFields.length === 0 && !hasStatusFilterControls && (
+              <span className="text-xs text-stone-400">No filter options available yet.</span>
+            )}
 
             {hasActiveFilters && (
               <button
