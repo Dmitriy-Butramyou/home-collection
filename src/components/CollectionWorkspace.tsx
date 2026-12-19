@@ -21,18 +21,31 @@ import {
   renderCollectionIcon,
 } from '../lib/collectionUi';
 import { getDefaultSortForCollection } from '../lib/sorting';
+import { resolveWorkspaceStatusDisplayState } from '../lib/statusProgress';
+import {
+  getCachedCollectionDetail,
+  getCachedDefaultItems,
+  invalidateCachedDefaultItems,
+  setCachedCollectionDetail,
+  setCachedDefaultItems,
+} from '../lib/workspaceCache';
 import type {
   CollectionDetail,
   CollectionItem,
+  CollectionSummary,
   ItemsResponse,
   MemberStatusEntry,
 } from '../types';
 import { DynamicItemCard } from './DynamicItemCard';
 import { DynamicItemModal } from './DynamicItemModal';
-import { StatusProgressDashboard } from './StatusProgressDashboard';
+import {
+  StatusProgressDashboard,
+  StatusProgressDashboardSkeleton,
+} from './StatusProgressDashboard';
 
 export interface CollectionWorkspaceProps {
   collectionId: string;
+  initialSummary?: CollectionSummary | null;
   currentUserId?: string;
   addItemRequestNonce?: number;
   showHeaderManageActions?: boolean;
@@ -53,6 +66,7 @@ function getLocalTodayDateString(): string {
 
 export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
   collectionId,
+  initialSummary = null,
   currentUserId,
   addItemRequestNonce,
   showHeaderManageActions = false,
@@ -62,10 +76,14 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
   onNotify,
   refreshTrigger,
 }) => {
-  const [collection, setCollection] = useState<CollectionDetail | null>(null);
-  const [itemsData, setItemsData] = useState<ItemsResponse | null>(null);
-  const [loadingCol, setLoadingCol] = useState(true);
-  const [loadingItems, setLoadingItems] = useState(false);
+  const [collection, setCollection] = useState<CollectionDetail | null>(() =>
+    getCachedCollectionDetail(collectionId)
+  );
+  const [itemsData, setItemsData] = useState<ItemsResponse | null>(() =>
+    getCachedDefaultItems(collectionId)
+  );
+  const [loadingCol, setLoadingCol] = useState(() => !getCachedCollectionDetail(collectionId));
+  const [loadingItems, setLoadingItems] = useState(() => !getCachedDefaultItems(collectionId));
   const [error, setError] = useState<string | null>(null);
 
   // In-collection search, dynamic filters, sort, view mode
@@ -85,6 +103,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
   // undefined = closed, null = create, CollectionItem = view/edit
 
   const lastHandledAddNonceRef = useRef(addItemRequestNonce ?? 0);
+  const prevCollectionIdRef = useRef(collectionId);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -93,9 +112,18 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Reset filters, sort override, drawer, and active member when switching collections
+  // Reset filters, sort override, drawer, and active member when switching collections without remounting
   useEffect(() => {
-    setItemsData(null);
+    if (prevCollectionIdRef.current === collectionId) return;
+    prevCollectionIdRef.current = collectionId;
+
+    const cachedCol = getCachedCollectionDetail(collectionId);
+    const cachedItems = getCachedDefaultItems(collectionId);
+    setCollection(cachedCol);
+    setItemsData(cachedItems);
+    setLoadingCol(!cachedCol);
+    setLoadingItems(!cachedItems);
+    setError(null);
     setModalItem(undefined);
     setSearchInput('');
     setDebouncedSearch('');
@@ -143,6 +171,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
         `/api/collections/${collectionId}`
       );
       if (reqId !== collectionReqIdRef.current) return;
+      setCachedCollectionDetail(collectionId, res.collection);
       setCollection(res.collection);
     } catch (err) {
       if (reqId !== collectionReqIdRef.current) return;
@@ -157,6 +186,13 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
   const loadItems = useCallback(async () => {
     const reqId = ++itemsReqIdRef.current;
     setLoadingItems(true);
+    const isDefaultUnfilteredQuery =
+      !debouncedSearch &&
+      !Object.values(fieldFilters).some(Boolean) &&
+      !statusUserId &&
+      !statusLabelId &&
+      userSortBy === null &&
+      userSortDir === null;
     try {
       const params = new URLSearchParams();
       if (debouncedSearch) params.set('q', debouncedSearch);
@@ -173,6 +209,9 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
         `/api/collections/${collectionId}/items?${params.toString()}`
       );
       if (reqId !== itemsReqIdRef.current) return;
+      if (isDefaultUnfilteredQuery) {
+        setCachedDefaultItems(collectionId, res);
+      }
       setItemsData(res);
     } catch (err) {
       if (reqId !== itemsReqIdRef.current) return;
@@ -265,6 +304,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
       setModalItem((prev) =>
         prev && prev.id === itemId ? { ...prev, memberStatuses: res.memberStatuses } : prev
       );
+      invalidateCachedDefaultItems(collectionId);
       await loadItems();
       return true;
     } catch (err) {
@@ -350,6 +390,70 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
     Boolean(statusLabelId);
 
   if (loadingCol && !collection) {
+    if (initialSummary && initialSummary.id === collectionId) {
+      const summaryAccent = getAccentStyle(initialSummary.accentColor);
+      return (
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <button
+                type="button"
+                onClick={onBack}
+                className="mt-1 p-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-stone-600 hover:text-stone-900 transition-colors shrink-0 cursor-pointer"
+                title="Back to Collections"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+
+              <div
+                className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${summaryAccent.iconBg} ${summaryAccent.iconText}`}
+              >
+                {renderCollectionIcon(initialSummary.icon, 'w-6 h-6')}
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-stone-900 leading-tight truncate">
+                    {initialSummary.name}
+                  </h1>
+                  {initialSummary.familyName ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                      <Users className="w-3 h-3" />
+                      {initialSummary.familyName}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-stone-100 text-stone-600 border border-stone-200">
+                      <Lock className="w-3 h-3" />
+                      Personal
+                    </span>
+                  )}
+                </div>
+                {initialSummary.description && (
+                  <p className="text-sm text-stone-500 mt-0.5">{initialSummary.description}</p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {initialSummary.statusTrackingEnabled ? (
+            <StatusProgressDashboardSkeleton />
+          ) : (
+            <div className="flex flex-wrap items-center gap-3 animate-pulse">
+              <div className="h-12 w-32 bg-white border border-stone-200/80 rounded-2xl" />
+            </div>
+          )}
+
+          <div className="h-14 w-full bg-white border border-stone-200/90 rounded-2xl animate-pulse" />
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 lg:gap-5 animate-pulse">
+            {[1, 2, 3, 4].map((n) => (
+              <div key={n} className="h-64 bg-white border border-stone-200 rounded-2xl" />
+            ))}
+          </div>
+        </main>
+      );
+    }
+
     return (
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-6 animate-pulse">
         <div className="h-8 w-48 bg-stone-200 rounded-xl" />
@@ -388,12 +492,12 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
   );
   const items = itemsData?.items ?? [];
 
-  const showStatusDashboard = Boolean(
-    collection.id === collectionId &&
-      collection.statusTrackingEnabled &&
-      itemsData?.statusOverview &&
-      itemsData.statusOverview.members.length > 0
-  );
+  const { statusDashboardMode, showStandardSummaryPills } = resolveWorkspaceStatusDisplayState({
+    collection,
+    collectionId,
+    itemsData,
+    loadingItems,
+  });
   const currencyFields = itemsData?.summary.currencyFields ?? [];
 
   const hasStatusFilterControls =
@@ -486,9 +590,9 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
       </div>
 
       {/* Automatic Summary Stats Bar */}
-      {(!showStatusDashboard || currencyFields.length > 0) && (
+      {(showStandardSummaryPills || currencyFields.length > 0) && (
         <div className="flex flex-wrap items-center gap-3">
-          {!showStatusDashboard && (
+          {showStandardSummaryPills && (
             <div className="bg-white border border-stone-200/80 rounded-2xl px-4 py-2.5 flex items-baseline gap-2">
               <span className="text-2xl font-bold text-stone-900">
                 {itemsData?.summary.totalItems ?? collection.itemCount}
@@ -522,7 +626,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
             </div>
           ))}
 
-          {!showStatusDashboard &&
+          {showStandardSummaryPills &&
             collection.statusTrackingEnabled &&
             collection.trackedMembers.length > 0 && (
               <div className="bg-white border border-stone-200/80 rounded-2xl px-4 py-2.5 flex items-center gap-2 text-xs text-stone-600">
@@ -535,7 +639,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
       )}
 
       {/* Status Progress Dashboard (status-tracked collections, non-guest) */}
-      {showStatusDashboard && itemsData?.statusOverview && (
+      {statusDashboardMode === 'ready' && itemsData?.statusOverview ? (
         <StatusProgressDashboard
           collection={collection}
           statusOverview={itemsData.statusOverview}
@@ -550,7 +654,9 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
           onOpenItem={(item) => setModalItem(item)}
           onQuickFinish={handleQuickFinish}
         />
-      )}
+      ) : statusDashboardMode === 'loading' ? (
+        <StatusProgressDashboardSkeleton />
+      ) : null}
 
       {/* Compact Single-Row Toolbar & Collapsible Filter Drawer */}
       <div className="bg-white border border-stone-200/90 rounded-2xl p-3 sm:p-3.5 space-y-3 shadow-xs">
@@ -856,12 +962,14 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
               setModalItem(savedItem);
               onNotify('Item updated.');
             }
+            invalidateCachedDefaultItems(collectionId);
             loadItems();
           }}
           onDeleted={() => {
             setModalItem(undefined);
             onNotify('Item deleted.');
             onItemCountChanged?.();
+            invalidateCachedDefaultItems(collectionId);
             loadItems();
           }}
           onUpdateStatus={handleUpdateStatus}

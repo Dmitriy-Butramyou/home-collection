@@ -5,11 +5,22 @@ import {
   getSecondarySubtitle,
   reorderList,
   resolveStatusRoles,
+  resolveWorkspaceStatusDisplayState,
   sortCollectionsForTabs,
 } from '../../src/lib/statusProgress';
+import {
+  getCachedCollectionDetail,
+  getCachedDefaultItems,
+  invalidateCachedDefaultItems,
+  invalidateWorkspaceCache,
+  setCachedCollectionDetail,
+  setCachedDefaultItems,
+} from '../../src/lib/workspaceCache';
 import type {
+  CollectionDetail,
   CollectionField,
   CollectionItem,
+  ItemsResponse,
   StatusLabel,
   TrackedMember,
 } from '../../src/types';
@@ -477,6 +488,156 @@ describe('statusProgress helpers', () => {
       assert.deepEqual(emptyRes, []);
       assert.notEqual(emptyRes, empty);
       assert.deepEqual(input, ['A', 'B', 'C']);
+    });
+  });
+
+  describe('resolveWorkspaceStatusDisplayState', () => {
+    const trackedCollection = {
+      id: 'books-1',
+      statusTrackingEnabled: true,
+      statusLabels: [
+        makeLabel('l1', 'Not Read', 0, { isDefault: true }),
+        makeLabel('l2', 'Reading Now', 1),
+        makeLabel('l3', 'Finished', 2, { tracksCompletionDate: true }),
+      ],
+      trackedMembers: [
+        { id: 'u1', username: 'dima', displayName: 'Dima' },
+        { id: 'u2', username: 'masha', displayName: 'Masha' },
+      ],
+    };
+
+    const statusOverview = buildStatusOverview(
+      [],
+      trackedCollection.trackedMembers,
+      trackedCollection.statusLabels
+    );
+
+    it('returns loading mode and hides standard summary pills while items are still loading', () => {
+      const state = resolveWorkspaceStatusDisplayState({
+        collection: trackedCollection,
+        collectionId: 'books-1',
+        itemsData: null,
+        loadingItems: true,
+      });
+
+      assert.deepEqual(state, {
+        expectsStatusDashboard: true,
+        statusDashboardMode: 'loading',
+        showStandardSummaryPills: false,
+      });
+    });
+
+    it('returns ready mode and hides standard summary pills once statusOverview arrives', () => {
+      const state = resolveWorkspaceStatusDisplayState({
+        collection: trackedCollection,
+        collectionId: 'books-1',
+        itemsData: { statusOverview },
+        loadingItems: false,
+      });
+
+      assert.deepEqual(state, {
+        expectsStatusDashboard: true,
+        statusDashboardMode: 'ready',
+        showStandardSummaryPills: false,
+      });
+    });
+
+    it('returns hidden mode and shows standard summary pills for non-tracked or Guest collections', () => {
+      const guestOrPlainCollection = {
+        id: 'vinyl-1',
+        statusTrackingEnabled: false,
+        statusLabels: [],
+        trackedMembers: [],
+      };
+
+      const state = resolveWorkspaceStatusDisplayState({
+        collection: guestOrPlainCollection,
+        collectionId: 'vinyl-1',
+        itemsData: null,
+        loadingItems: true,
+      });
+
+      assert.deepEqual(state, {
+        expectsStatusDashboard: false,
+        statusDashboardMode: 'hidden',
+        showStandardSummaryPills: true,
+      });
+    });
+
+    it('falls back to standard summary pills if items loading fails (itemsData null, loadingItems false)', () => {
+      const state = resolveWorkspaceStatusDisplayState({
+        collection: trackedCollection,
+        collectionId: 'books-1',
+        itemsData: null,
+        loadingItems: false,
+      });
+
+      assert.deepEqual(state, {
+        expectsStatusDashboard: true,
+        statusDashboardMode: 'hidden',
+        showStandardSummaryPills: true,
+      });
+    });
+
+    it('treats mismatched collection.id as hidden to avoid stale cross-tab rendering', () => {
+      const state = resolveWorkspaceStatusDisplayState({
+        collection: trackedCollection,
+        collectionId: 'other-col',
+        itemsData: { statusOverview },
+        loadingItems: false,
+      });
+
+      assert.deepEqual(state, {
+        expectsStatusDashboard: false,
+        statusDashboardMode: 'hidden',
+        showStandardSummaryPills: true,
+      });
+    });
+  });
+
+  describe('workspaceCache', () => {
+    it('stores, retrieves, partially invalidates, and clears collection detail and default items', () => {
+      invalidateWorkspaceCache();
+
+      const detail = {
+        id: 'books-1',
+        name: 'Books Library',
+      } as CollectionDetail;
+      const itemsRes = {
+        items: [],
+        total: 0,
+        totalUnfiltered: 0,
+        page: 1,
+        pageSize: 500,
+        facets: {},
+        summary: { totalItems: 0, currencyFields: [] },
+      } as ItemsResponse;
+
+      assert.equal(getCachedCollectionDetail('books-1'), null);
+      assert.equal(getCachedDefaultItems('books-1'), null);
+
+      setCachedCollectionDetail('books-1', detail);
+      setCachedDefaultItems('books-1', itemsRes);
+
+      assert.equal(getCachedCollectionDetail('books-1'), detail);
+      assert.equal(getCachedDefaultItems('books-1'), itemsRes);
+
+      // Partial invalidation clears default items while preserving collection metadata
+      invalidateCachedDefaultItems('books-1');
+      assert.equal(getCachedCollectionDetail('books-1'), detail);
+      assert.equal(getCachedDefaultItems('books-1'), null);
+
+      // Per-collection invalidation removes the entry completely
+      setCachedDefaultItems('books-1', itemsRes);
+      setCachedCollectionDetail('vinyl-1', { id: 'vinyl-1', name: 'Vinyl' } as CollectionDetail);
+      invalidateWorkspaceCache('books-1');
+      assert.equal(getCachedCollectionDetail('books-1'), null);
+      assert.equal(getCachedDefaultItems('books-1'), null);
+      assert.equal(getCachedCollectionDetail('vinyl-1')?.name, 'Vinyl');
+
+      // Full invalidation clears all sessions
+      invalidateWorkspaceCache();
+      assert.equal(getCachedCollectionDetail('vinyl-1'), null);
     });
   });
 });

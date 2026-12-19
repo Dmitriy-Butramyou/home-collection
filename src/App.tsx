@@ -19,6 +19,7 @@ import {
 } from './lib/localGuestStore';
 import { migrateLocalGuestDataToAccount } from './lib/localGuestMigration';
 import { sortCollectionsForTabs } from './lib/statusProgress';
+import { invalidateWorkspaceCache } from './lib/workspaceCache';
 import type {
   AuthPrincipal,
   BasicFamily,
@@ -104,6 +105,7 @@ export default function App() {
   }, []);
 
   const handleForcedLogout = useCallback(() => {
+    invalidateWorkspaceCache();
     clearStoredToken();
     setLocalGuestSessionActive(false);
     setPrincipal(null);
@@ -261,6 +263,7 @@ export default function App() {
   }, [consumePendingInviteIfPossible, runLocalGuestMigration]);
 
   const handleEnterLocalGuest = () => {
+    invalidateWorkspaceCache();
     clearStoredToken();
     setLocalGuestSessionActive(true);
     setAuthInitialMode(undefined);
@@ -272,6 +275,7 @@ export default function App() {
   };
 
   const handleExitLocalGuest = (targetMode: 'login' | 'register' = 'login') => {
+    invalidateWorkspaceCache();
     setLocalGuestSessionActive(false);
     setPrincipal(null);
     setFamilies([]);
@@ -288,6 +292,7 @@ export default function App() {
     nextFamilies: BasicFamily[],
     rememberMe: boolean
   ) => {
+    invalidateWorkspaceCache();
     setLocalGuestSessionActive(false);
     storeToken(token, rememberMe);
     setAuthInitialMode(undefined);
@@ -448,10 +453,12 @@ export default function App() {
             refreshProfileAndCollections();
           }}
           onPrincipalUpdated={(nextPrincipal) => {
+            invalidateWorkspaceCache();
             setPrincipal(nextPrincipal);
             setWorkspaceRefreshTick((t) => t + 1);
           }}
           onFamiliesChanged={() => {
+            invalidateWorkspaceCache();
             refreshProfileAndCollections();
             setWorkspaceRefreshTick((t) => t + 1);
           }}
@@ -522,6 +529,7 @@ export default function App() {
             <CollectionWorkspace
               key={activeCollectionId}
               collectionId={activeCollectionId}
+              initialSummary={activeCollectionSummary}
               currentUserId={principal.id}
               addItemRequestNonce={addItemRequestNonce}
               showHeaderManageActions={principal.type === 'local_guest'}
@@ -558,6 +566,7 @@ export default function App() {
             onClose={() => setBuilderTarget(undefined)}
             onSaved={(savedCol, isNew) => {
               setBuilderTarget(undefined);
+              invalidateWorkspaceCache(savedCol.id);
               refreshProfileAndCollections();
               setWorkspaceRefreshTick((t) => t + 1);
               if (isNew) {
@@ -571,6 +580,7 @@ export default function App() {
             }}
             onDeleted={(deletedId) => {
               setBuilderTarget(undefined);
+              invalidateWorkspaceCache(deletedId);
               if (activeCollectionId === deletedId) {
                 setAddItemRequestNonce(0);
                 setActiveCollectionId(null);
