@@ -552,3 +552,62 @@ export const StatusProgressDashboard: React.FC<StatusProgressDashboardProps> = (
     </section>
   );
 };
+
+export const StatusProgressDashboardSkeleton: React.FC = () => (
+  <section
+    aria-label="Loading collection progress dashboard"
+    aria-busy="true"
+    className="space-y-5 animate-pulse"
+  >
+    {/* Progress Hero Card Skeleton */}
+    <div className="bg-white border border-stone-200/90 rounded-3xl p-5 sm:p-6 shadow-xs space-y-5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-2xl bg-stone-200 shrink-0" />
+          <div className="space-y-2 min-w-0">
+            <div className="h-7 w-52 sm:w-64 bg-stone-200 rounded-xl" />
+            <div className="h-3.5 w-40 bg-stone-100 rounded-lg" />
+            <div className="flex items-center gap-1.5 pt-1">
+              <div className="h-6 w-14 bg-stone-200 rounded-full" />
+              <div className="h-6 w-16 bg-stone-100 rounded-full" />
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-2 sm:gap-3 grid-cols-3 lg:min-w-[380px]">
+          {[1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="rounded-2xl border border-stone-200/80 bg-stone-50/80 px-2 py-2.5 sm:px-3.5 sm:py-3 space-y-2"
+            >
+              <div className="h-3 w-14 bg-stone-200 rounded" />
+              <div className="h-7 w-10 bg-stone-200 rounded-lg" />
+              <div className="h-2.5 w-16 bg-stone-100 rounded" />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Completion Progress Bar Skeleton */}
+      <div className="space-y-2 pt-1">
+        <div className="flex items-center justify-between gap-2">
+          <div className="h-3 w-44 bg-stone-200 rounded" />
+          <div className="h-3 w-28 bg-stone-100 rounded" />
+        </div>
+        <div className="w-full h-2.5 rounded-full bg-stone-100" />
+      </div>
+    </div>
+
+    {/* Quick Filter Pills Skeleton */}
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="h-8 w-20 bg-stone-200 rounded-full" />
+        <div className="h-8 w-24 bg-white border border-stone-200 rounded-full" />
+        <div className="h-8 w-28 bg-white border border-stone-200 rounded-full" />
+        <div className="h-8 w-24 bg-white border border-stone-200 rounded-full" />
+      </div>
+      <div className="h-3.5 w-28 bg-stone-100 rounded shrink-0" />
+    </div>
+  </section>
+);
+

@@ -1,8 +1,10 @@
 import type {
+  CollectionDetail,
   CollectionField,
   CollectionItem,
   CollectionStatusOverview,
   CollectionSummary,
+  ItemsResponse,
   MemberStatusOverview,
   StatusLabel,
   TrackedMember,
@@ -237,4 +239,58 @@ export function reorderList<T>(
   next.splice(toIndex, 0, moved);
   return next;
 }
+
+export type StatusDashboardMode = 'ready' | 'loading' | 'hidden';
+
+export interface WorkspaceStatusDisplayState {
+  expectsStatusDashboard: boolean;
+  statusDashboardMode: StatusDashboardMode;
+  showStandardSummaryPills: boolean;
+}
+
+export function resolveWorkspaceStatusDisplayState(params: {
+  collection: Pick<
+    CollectionDetail,
+    'id' | 'statusTrackingEnabled' | 'statusLabels' | 'trackedMembers'
+  > | null;
+  collectionId: string;
+  itemsData: Pick<ItemsResponse, 'statusOverview'> | null;
+  loadingItems: boolean;
+}): WorkspaceStatusDisplayState {
+  const { collection, collectionId, itemsData, loadingItems } = params;
+  const expectsStatusDashboard = Boolean(
+    collection &&
+      collection.id === collectionId &&
+      collection.statusTrackingEnabled &&
+      collection.statusLabels.length > 0 &&
+      collection.trackedMembers.length > 0
+  );
+
+  if (
+    expectsStatusDashboard &&
+    itemsData?.statusOverview &&
+    itemsData.statusOverview.members.length > 0
+  ) {
+    return {
+      expectsStatusDashboard: true,
+      statusDashboardMode: 'ready',
+      showStandardSummaryPills: false,
+    };
+  }
+
+  if (expectsStatusDashboard && !itemsData && loadingItems) {
+    return {
+      expectsStatusDashboard: true,
+      statusDashboardMode: 'loading',
+      showStandardSummaryPills: false,
+    };
+  }
+
+  return {
+    expectsStatusDashboard,
+    statusDashboardMode: 'hidden',
+    showStandardSummaryPills: true,
+  };
+}
+
 
