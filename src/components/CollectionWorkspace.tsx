@@ -831,8 +831,8 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
           </div>
 
           {/* Sort, Filters Toggle, View Toggle & Item Count */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex items-center bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-1.5 gap-1.5">
+          <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0 lg:shrink-0">
+            <div className="flex-1 min-w-0 lg:flex-initial inline-flex items-center bg-stone-50 border border-stone-200 rounded-xl px-2 sm:px-2.5 py-1.5 gap-1 sm:gap-1.5">
               <ArrowUpDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
               <select
                 aria-label="Sort items by"
@@ -844,7 +844,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
                     nextSortBy === 'createdAt' || nextSortBy === 'updatedAt' ? 'desc' : 'asc'
                   );
                 }}
-                className="bg-transparent text-xs font-semibold text-stone-700 focus:outline-none cursor-pointer"
+                className="min-w-0 flex-1 max-w-full truncate bg-transparent text-xs font-semibold text-stone-700 focus:outline-none cursor-pointer"
               >
                 <option value="createdAt">Date Added</option>
                 <option value="updatedAt">Recently Updated</option>
@@ -860,7 +860,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
                   setUserSortBy(effectiveSortBy);
                   setUserSortDir(effectiveSortDir === 'asc' ? 'desc' : 'asc');
                 }}
-                className="px-1.5 py-0.5 rounded-md bg-white border border-stone-200 text-[11px] font-bold text-stone-600 hover:text-stone-900 cursor-pointer"
+                className="px-1.5 py-0.5 rounded-md bg-white border border-stone-200 text-[11px] font-bold text-stone-600 hover:text-stone-900 shrink-0 cursor-pointer"
                 title="Toggle sort direction"
                 aria-label={`Sort direction: ${effectiveSortDir === 'asc' ? 'ascending' : 'descending'}`}
               >
@@ -873,7 +873,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
                 type="button"
                 aria-expanded={filtersOpen}
                 onClick={() => setFiltersOpen((o) => !o)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-900/30 ${
+                className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-900/30 ${
                   filtersOpen || activeNonSearchFilterCount > 0
                     ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
                     : 'bg-stone-50 hover:bg-stone-100 text-stone-700 border-stone-200'
@@ -889,35 +889,35 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
               </button>
             )}
 
-            <div className="inline-flex bg-stone-100 p-1 rounded-xl border border-stone-200/80">
+            <div className="inline-flex bg-stone-100 p-0.5 sm:p-1 rounded-xl border border-stone-200/80 shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode('grid')}
-                className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+                className={`p-1 sm:p-1.5 rounded-lg cursor-pointer transition-colors ${
                   viewMode === 'grid'
                     ? 'bg-white text-stone-900 shadow-xs'
                     : 'text-stone-500 hover:text-stone-800'
                 }`}
                 aria-label="Grid view"
               >
-                <LayoutGrid className="w-4 h-4" />
+                <LayoutGrid className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
-                className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+                className={`p-1 sm:p-1.5 rounded-lg cursor-pointer transition-colors ${
                   viewMode === 'list'
                     ? 'bg-white text-stone-900 shadow-xs'
                     : 'text-stone-500 hover:text-stone-800'
                 }`}
                 aria-label="List view"
               >
-                <List className="w-4 h-4" />
+                <List className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </button>
             </div>
 
             <div
-              className="px-2.5 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs font-semibold text-stone-600 tabular-nums shrink-0"
+              className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs font-semibold text-stone-600 tabular-nums shrink-0"
               title={
                 hasActiveFilters && itemsData
                   ? `Showing ${itemsData.total} of ${itemsData.totalUnfiltered} items`
