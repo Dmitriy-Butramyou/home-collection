@@ -1,6 +1,13 @@
 import React from 'react';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, Tag, Users } from 'lucide-react';
 import {
+  formatPlayersRange,
+  getItemNumericPrice,
+  getPlayersFields,
+  getPrimaryPriceField,
+} from '../lib/cardFormatting';
+import {
+  formatCurrency,
   formatFieldValue,
   getAccentStyle,
   getCoverField,
@@ -15,6 +22,8 @@ interface DynamicItemCardProps {
   collection: CollectionDetail;
   item: CollectionItem;
   viewMode: 'grid' | 'list';
+  managePriceDisplay?: boolean;
+  showPriceOnCover?: boolean;
   onOpen: () => void;
   onUpdateStatus: (
     itemId: string,
@@ -28,12 +37,34 @@ export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
   collection,
   item,
   viewMode,
+  managePriceDisplay = false,
+  showPriceOnCover = false,
   onOpen,
   onUpdateStatus,
 }) => {
   const titleField = getPrimaryTitleField(collection.fields);
   const coverField = getCoverField(collection.fields);
   const accent = getAccentStyle(collection.accentColor);
+
+  const primaryPriceField = managePriceDisplay ? getPrimaryPriceField(collection.fields) : null;
+  const numericPrice = managePriceDisplay ? getItemNumericPrice(item, primaryPriceField) : null;
+  const formattedCoverPrice = numericPrice !== null ? formatCurrency(numericPrice) : null;
+  const shouldShowPriceBadge = Boolean(
+    managePriceDisplay && showPriceOnCover && formattedCoverPrice
+  );
+
+  const { minField: minPlayersField, maxField: maxPlayersField } = getPlayersFields(
+    collection.fields
+  );
+  const hasPlayersOnCard = Boolean(
+    (minPlayersField && minPlayersField.showOnCard) || (maxPlayersField && maxPlayersField.showOnCard)
+  );
+  const playersText = hasPlayersOnCard
+    ? formatPlayersRange(
+        minPlayersField ? item.data[minPlayersField.fieldKey] : null,
+        maxPlayersField ? item.data[maxPlayersField.fieldKey] : null
+      )
+    : null;
 
   const titleText =
     (titleField && item.data[titleField.fieldKey]
@@ -56,6 +87,11 @@ export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
       f.fieldKey !== titleField?.fieldKey &&
       f.fieldKey !== coverField?.fieldKey &&
       f.fieldType !== 'image' &&
+      !(managePriceDisplay && f.fieldType === 'currency') &&
+      !(
+        hasPlayersOnCard &&
+        (f.fieldKey === minPlayersField?.fieldKey || f.fieldKey === maxPlayersField?.fieldKey)
+      ) &&
       item.data[f.fieldKey] !== null &&
       item.data[f.fieldKey] !== undefined &&
       String(item.data[f.fieldKey]).trim() !== ''
@@ -94,12 +130,26 @@ export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
         )}
 
         <div className="flex-1 min-w-0 space-y-1.5">
-          <h3 className="font-semibold text-stone-900 text-sm sm:text-base truncate group-hover:text-stone-700">
-            {titleText}
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-semibold text-stone-900 text-sm sm:text-base truncate group-hover:text-stone-700">
+              {titleText}
+            </h3>
+            {shouldShowPriceBadge && formattedCoverPrice && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-stone-900 text-amber-300 text-xs font-bold tabular-nums shrink-0">
+                <Tag className="w-3 h-3 shrink-0" />
+                <span>{formattedCoverPrice}</span>
+              </span>
+            )}
+          </div>
 
-          {cardFields.length > 0 && (
+          {(cardFields.length > 0 || playersText) && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500">
+              {playersText && (
+                <span className="inline-flex items-center gap-1 font-semibold text-stone-700">
+                  <Users className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>{playersText}</span>
+                </span>
+              )}
               {cardFields.slice(0, 6).map((field) => {
                 const formatted = formatFieldValue(field, item.data[field.fieldKey]);
                 return (
@@ -159,14 +209,36 @@ export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
               {renderCollectionIcon(collection.icon, 'w-6 h-6')}
             </div>
           )}
+
+          {shouldShowPriceBadge && formattedCoverPrice && (
+            <span
+              className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-stone-900/85 backdrop-blur-sm text-amber-300 border border-stone-700/60 text-[11px] font-bold tabular-nums shadow-sm"
+              title={
+                primaryPriceField
+                  ? `${primaryPriceField.label}: ${formattedCoverPrice}`
+                  : formattedCoverPrice
+              }
+            >
+              <Tag className="w-3 h-3 shrink-0" />
+              <span>{formattedCoverPrice}</span>
+            </span>
+          )}
         </div>
       )}
 
       <div className="p-2.5 sm:p-3.5 flex-1 flex flex-col justify-between gap-2 sm:gap-2.5 min-w-0">
         <div className="space-y-1.5 sm:space-y-2 min-w-0">
-          <h3 className="font-semibold text-stone-900 text-sm sm:text-base leading-snug line-clamp-2 group-hover:text-stone-700">
-            {titleText}
-          </h3>
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="font-semibold text-stone-900 text-sm sm:text-base leading-snug line-clamp-2 group-hover:text-stone-700">
+              {titleText}
+            </h3>
+            {!coverField && shouldShowPriceBadge && formattedCoverPrice && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-900 text-amber-300 text-[11px] font-bold tabular-nums shrink-0">
+                <Tag className="w-2.5 h-2.5 shrink-0" />
+                <span>{formattedCoverPrice}</span>
+              </span>
+            )}
+          </div>
 
           {cardFields.length > 0 && (
             <div className="flex flex-wrap gap-1 sm:gap-1.5">
@@ -200,6 +272,18 @@ export const DynamicItemCard: React.FC<DynamicItemCardProps> = ({
             </div>
           )}
         </div>
+
+        {playersText && (
+          <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-stone-800 truncate">
+              <Users className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span className="truncate">{playersText}</span>
+            </span>
+            <span className="text-[11px] font-medium text-stone-400 group-hover:text-stone-600 transition-colors shrink-0">
+              Details &rarr;
+            </span>
+          </div>
+        )}
 
         {collection.statusTrackingEnabled && item.memberStatuses.length > 0 && (
           <MemberStatusTrackers

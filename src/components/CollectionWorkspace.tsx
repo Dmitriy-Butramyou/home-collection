@@ -2,14 +2,19 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowUpDown,
+  Coins,
   Download,
+  Eye,
+  EyeOff,
   Filter,
+  Layers,
   LayoutGrid,
   List,
   Lock,
   Plus,
   Search,
   Settings2,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -97,6 +102,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
   const [userSortDir, setUserSortDir] = useState<'asc' | 'desc' | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [pricesRevealed, setPricesRevealed] = useState(false);
 
   // Item modal
   const [modalItem, setModalItem] = useState<CollectionItem | null | undefined>(undefined);
@@ -124,6 +130,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
     setLoadingCol(!cachedCol);
     setLoadingItems(!cachedItems);
     setError(null);
+    setPricesRevealed(false);
     setModalItem(undefined);
     setSearchInput('');
     setDebouncedSearch('');
@@ -590,23 +597,173 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
       </div>
 
       {/* Automatic Summary Stats Bar */}
-      {(showStandardSummaryPills || currencyFields.length > 0) && (
-        <div className="flex flex-wrap items-center gap-3">
-          {showStandardSummaryPills && (
-            <div className="bg-white border border-stone-200/80 rounded-2xl px-4 py-2.5 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-stone-900">
-                {itemsData?.summary.totalItems ?? collection.itemCount}
-              </span>
-              <span className="text-xs font-medium text-stone-500">
-                {hasActiveFilters && itemsData
-                  ? `of ${itemsData.totalUnfiltered} items`
-                  : itemsData?.summary.totalItems === 1
-                    ? 'item'
-                    : 'items'}
-              </span>
-            </div>
-          )}
+      {showStandardSummaryPills ? (() => {
+        const primaryCurrencyFieldMeta =
+          collection.fields.find((f) => f.fieldType === 'currency') ?? null;
+        const primaryCurrency = currencyFields[0] ?? null;
+        const hasCurrencySummary = Boolean(primaryCurrency || primaryCurrencyFieldMeta);
+        const primaryCurrencyLabel =
+          primaryCurrency?.label ?? primaryCurrencyFieldMeta?.label ?? 'Price';
+        const extraCurrencyFields = currencyFields.slice(1);
+        const displayedItemCount = itemsData?.summary.totalItems ?? collection.itemCount;
+        const itemCountUnit =
+          hasActiveFilters && itemsData
+            ? `of ${itemsData.totalUnfiltered} items`
+            : displayedItemCount === 1
+              ? 'item'
+              : 'items';
 
+        return (
+          <section
+            aria-label="Collection summary"
+            className="bg-white border border-stone-200/90 rounded-3xl p-4 sm:p-5 shadow-xs space-y-4"
+          >
+            <div
+              className={
+                hasCurrencySummary
+                  ? 'grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 sm:divide-x sm:divide-stone-100'
+                  : 'flex flex-wrap items-center justify-between gap-4'
+              }
+            >
+              {/* Collection Size */}
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  <span>Collection Size</span>
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl sm:text-3xl font-bold text-stone-900 tabular-nums leading-none">
+                    {displayedItemCount}
+                  </span>
+                  <span className="text-xs sm:text-sm font-medium text-stone-500">
+                    {itemCountUnit}
+                  </span>
+                </div>
+              </div>
+
+              {/* Total Price (click *** to reveal/hide) */}
+              {hasCurrencySummary && (
+                <div className="sm:pl-6 space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                    <Coins className="w-3.5 h-3.5 shrink-0" />
+                    <span>Total {primaryCurrencyLabel}</span>
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setPricesRevealed((prev) => !prev)}
+                      aria-pressed={pricesRevealed}
+                      aria-label={
+                        pricesRevealed
+                          ? `Hide ${primaryCurrencyLabel} values`
+                          : `Reveal ${primaryCurrencyLabel} values`
+                      }
+                      title={
+                        pricesRevealed
+                          ? 'Click to hide prices'
+                          : 'Click to reveal prices and show prices on covers'
+                      }
+                      className="group inline-flex items-center gap-2 rounded-xl -mx-1.5 px-1.5 py-0.5 hover:bg-stone-50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40"
+                    >
+                      <span className="text-2xl sm:text-3xl font-bold text-stone-900 tabular-nums leading-none">
+                        {pricesRevealed
+                          ? primaryCurrency
+                            ? formatCurrency(primaryCurrency.total)
+                            : '—'
+                          : '***'}
+                      </span>
+                      {pricesRevealed ? (
+                        <EyeOff className="w-4 h-4 text-stone-400 group-hover:text-stone-600 transition-colors shrink-0" />
+                      ) : (
+                        <Eye className="w-4 h-4 text-stone-400 group-hover:text-amber-700 transition-colors shrink-0" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Average Price (click *** to reveal/hide) */}
+              {hasCurrencySummary && (
+                <div className="sm:pl-6 space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>Avg {primaryCurrencyLabel}</span>
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setPricesRevealed((prev) => !prev)}
+                      aria-pressed={pricesRevealed}
+                      aria-label={
+                        pricesRevealed
+                          ? `Hide average ${primaryCurrencyLabel}`
+                          : `Reveal average ${primaryCurrencyLabel}`
+                      }
+                      title={
+                        pricesRevealed
+                          ? 'Click to hide prices'
+                          : 'Click to reveal prices and show prices on covers'
+                      }
+                      className="group inline-flex items-center gap-2 rounded-xl -mx-1.5 px-1.5 py-0.5 hover:bg-stone-50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40"
+                    >
+                      <span className="text-2xl sm:text-3xl font-bold text-stone-900 tabular-nums leading-none">
+                        {pricesRevealed
+                          ? primaryCurrency
+                            ? formatCurrency(primaryCurrency.average)
+                            : '—'
+                          : '***'}
+                      </span>
+                      {pricesRevealed ? (
+                        <EyeOff className="w-4 h-4 text-stone-400 group-hover:text-stone-600 transition-colors shrink-0" />
+                      ) : (
+                        <Eye className="w-4 h-4 text-stone-400 group-hover:text-amber-700 transition-colors shrink-0" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!hasCurrencySummary &&
+                collection.statusTrackingEnabled &&
+                collection.trackedMembers.length > 0 && (
+                  <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-stone-50 border border-stone-200/80 text-xs text-stone-600">
+                    <Users className="w-3.5 h-3.5 text-amber-700" />
+                    <span className="font-semibold text-stone-800">
+                      {collection.statusTrackerName}:
+                    </span>
+                    <span>{collection.trackedMembers.map((m) => m.displayName).join(', ')}</span>
+                  </div>
+                )}
+            </div>
+
+            {extraCurrencyFields.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-stone-100">
+                {extraCurrencyFields.map((cf) => (
+                  <button
+                    key={cf.fieldKey}
+                    type="button"
+                    onClick={() => setPricesRevealed((prev) => !prev)}
+                    className="inline-flex items-baseline gap-2 px-3 py-1.5 rounded-xl bg-stone-50 hover:bg-stone-100 border border-stone-200/80 text-xs transition-colors cursor-pointer"
+                  >
+                    <span className="font-semibold uppercase tracking-wider text-stone-500">
+                      Total {cf.label}
+                    </span>
+                    <span className="font-bold text-stone-900 tabular-nums">
+                      {pricesRevealed ? formatCurrency(cf.total) : '***'}
+                    </span>
+                    {cf.count > 0 && (
+                      <span className="text-stone-500 tabular-nums">
+                        (avg {pricesRevealed ? formatCurrency(cf.average) : '***'})
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })() : currencyFields.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-3">
           {currencyFields.map((cf) => (
             <div
               key={cf.fieldKey}
@@ -625,18 +782,8 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
               )}
             </div>
           ))}
-
-          {showStandardSummaryPills &&
-            collection.statusTrackingEnabled &&
-            collection.trackedMembers.length > 0 && (
-              <div className="bg-white border border-stone-200/80 rounded-2xl px-4 py-2.5 flex items-center gap-2 text-xs text-stone-600">
-                <Users className="w-3.5 h-3.5 text-amber-700" />
-                <span className="font-semibold text-stone-800">{collection.statusTrackerName}:</span>
-                <span>{collection.trackedMembers.map((m) => m.displayName).join(', ')}</span>
-              </div>
-            )}
         </div>
-      )}
+      ) : null}
 
       {/* Status Progress Dashboard (status-tracked collections, non-guest) */}
       {statusDashboardMode === 'ready' && itemsData?.statusOverview ? (
@@ -927,6 +1074,8 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
               collection={collection}
               item={item}
               viewMode="grid"
+              managePriceDisplay={showStandardSummaryPills}
+              showPriceOnCover={pricesRevealed}
               onOpen={() => setModalItem(item)}
               onUpdateStatus={handleUpdateStatus}
             />
@@ -940,6 +1089,8 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
               collection={collection}
               item={item}
               viewMode="list"
+              managePriceDisplay={showStandardSummaryPills}
+              showPriceOnCover={pricesRevealed}
               onOpen={() => setModalItem(item)}
               onUpdateStatus={handleUpdateStatus}
             />
