@@ -616,26 +616,26 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
         return (
           <section
             aria-label="Collection summary"
-            className="bg-white border border-stone-200/90 rounded-3xl p-4 sm:p-5 shadow-xs space-y-4"
+            className="bg-white border border-stone-200/90 rounded-3xl p-3.5 sm:p-5 shadow-xs space-y-3 sm:space-y-4"
           >
             <div
               className={
                 hasCurrencySummary
-                  ? 'grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 sm:divide-x sm:divide-stone-100'
+                  ? 'grid grid-cols-3 gap-2.5 sm:gap-6 divide-x divide-stone-100'
                   : 'flex flex-wrap items-center justify-between gap-4'
               }
             >
               {/* Collection Size */}
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">
-                  <Layers className="w-3.5 h-3.5 shrink-0" />
-                  <span>Collection Size</span>
+              <div className="min-w-0 space-y-1 sm:space-y-1.5">
+                <Layers className="w-4 h-4 text-amber-600 shrink-0" />
+                <div className="text-[9px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-700 leading-tight truncate">
+                  Collection Size
                 </div>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-2xl sm:text-3xl font-bold text-stone-900 tabular-nums leading-none">
+                <div className="flex items-baseline gap-1 sm:gap-2 min-w-0">
+                  <span className="text-base sm:text-2xl lg:text-3xl font-bold text-stone-900 tabular-nums leading-none">
                     {displayedItemCount}
                   </span>
-                  <span className="text-xs sm:text-sm font-medium text-stone-500">
+                  <span className="text-[11px] sm:text-sm font-medium text-stone-500 truncate">
                     {itemCountUnit}
                   </span>
                 </div>
@@ -643,12 +643,12 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
 
               {/* Total Price (click *** to reveal/hide) */}
               {hasCurrencySummary && (
-                <div className="sm:pl-6 space-y-1">
-                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">
-                    <Coins className="w-3.5 h-3.5 shrink-0" />
-                    <span>Total {primaryCurrencyLabel}</span>
+                <div className="min-w-0 pl-2.5 sm:pl-6 space-y-1 sm:space-y-1.5">
+                  <Coins className="w-4 h-4 text-amber-600 shrink-0" />
+                  <div className="text-[9px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-700 leading-tight truncate">
+                    Total {primaryCurrencyLabel}
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <button
                       type="button"
                       onClick={() => setPricesRevealed((prev) => !prev)}
@@ -663,9 +663,9 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
                           ? 'Click to hide prices'
                           : 'Click to reveal prices and show prices on covers'
                       }
-                      className="group inline-flex items-center gap-2 rounded-xl -mx-1.5 px-1.5 py-0.5 hover:bg-stone-50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40"
+                      className="group inline-flex items-center gap-1 sm:gap-2 max-w-full rounded-xl -mx-1 px-1 py-0.5 hover:bg-stone-50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40"
                     >
-                      <span className="text-2xl sm:text-3xl font-bold text-stone-900 tabular-nums leading-none">
+                      <span className="text-base sm:text-2xl lg:text-3xl font-bold text-stone-900 tabular-nums leading-none truncate">
                         {pricesRevealed
                           ? primaryCurrency
                             ? formatCurrency(primaryCurrency.total)
@@ -673,9 +673,9 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
                           : '***'}
                       </span>
                       {pricesRevealed ? (
-                        <EyeOff className="w-4 h-4 text-stone-400 group-hover:text-stone-600 transition-colors shrink-0" />
+                        <EyeOff className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-stone-400 group-hover:text-stone-600 transition-colors shrink-0" />
                       ) : (
-                        <Eye className="w-4 h-4 text-stone-400 group-hover:text-amber-700 transition-colors shrink-0" />
+                        <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-stone-400 group-hover:text-amber-700 transition-colors shrink-0" />
                       )}
                     </button>
                   </div>
@@ -684,12 +684,12 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
 
               {/* Average Price (click *** to reveal/hide) */}
               {hasCurrencySummary && (
-                <div className="sm:pl-6 space-y-1">
-                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span>Avg {primaryCurrencyLabel}</span>
+                <div className="min-w-0 pl-2.5 sm:pl-6 space-y-1 sm:space-y-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+                  <div className="text-[9px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-700 leading-tight truncate">
+                    Avg {primaryCurrencyLabel}
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <button
                       type="button"
                       onClick={() => setPricesRevealed((prev) => !prev)}
@@ -704,9 +704,9 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
                           ? 'Click to hide prices'
                           : 'Click to reveal prices and show prices on covers'
                       }
-                      className="group inline-flex items-center gap-2 rounded-xl -mx-1.5 px-1.5 py-0.5 hover:bg-stone-50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40"
+                      className="group inline-flex items-center gap-1 sm:gap-2 max-w-full rounded-xl -mx-1 px-1 py-0.5 hover:bg-stone-50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40"
                     >
-                      <span className="text-2xl sm:text-3xl font-bold text-stone-900 tabular-nums leading-none">
+                      <span className="text-base sm:text-2xl lg:text-3xl font-bold text-stone-900 tabular-nums leading-none truncate">
                         {pricesRevealed
                           ? primaryCurrency
                             ? formatCurrency(primaryCurrency.average)
@@ -714,9 +714,9 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
                           : '***'}
                       </span>
                       {pricesRevealed ? (
-                        <EyeOff className="w-4 h-4 text-stone-400 group-hover:text-stone-600 transition-colors shrink-0" />
+                        <EyeOff className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-stone-400 group-hover:text-stone-600 transition-colors shrink-0" />
                       ) : (
-                        <Eye className="w-4 h-4 text-stone-400 group-hover:text-amber-700 transition-colors shrink-0" />
+                        <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-stone-400 group-hover:text-amber-700 transition-colors shrink-0" />
                       )}
                     </button>
                   </div>
