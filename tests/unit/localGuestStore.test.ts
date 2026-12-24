@@ -436,5 +436,77 @@ describe('localGuestStore', () => {
     assert.equal(remaining[0].id, col2.id);
     assert.equal(remaining[0].tabSortOrder, 0);
   });
+
+  it('populates facets for genre and language in queryLocalItems even when isFilterable is false', () => {
+    const col = createLocalCollection({
+      name: 'Non-Filterable Genre & Language Books',
+      fields: [
+        {
+          fieldKey: 'name',
+          catalogKey: 'name',
+          label: 'Title',
+          fieldType: 'text',
+          isRequired: true,
+          isFilterable: false,
+        },
+        {
+          fieldKey: 'author',
+          catalogKey: 'author',
+          label: 'Author',
+          fieldType: 'text',
+          isRequired: false,
+          isFilterable: false,
+        },
+        {
+          fieldKey: 'genre',
+          catalogKey: 'genre',
+          label: 'Genre',
+          fieldType: 'text',
+          isRequired: false,
+          isFilterable: false,
+        },
+        {
+          fieldKey: 'language',
+          catalogKey: 'language',
+          label: 'Language',
+          fieldType: 'text',
+          isRequired: false,
+          isFilterable: false,
+        },
+      ],
+    });
+
+    createLocalItem(col.id, {
+      name: 'Dune',
+      author: 'Frank Herbert',
+      genre: 'Sci-Fi',
+      language: 'English',
+    });
+    createLocalItem(col.id, {
+      name: 'Метро 2033',
+      author: 'Дмитрий Глуховский',
+      genre: 'Фантастика',
+      language: 'Русский',
+    });
+    createLocalItem(col.id, {
+      name: 'Neuromancer',
+      author: 'William Gibson',
+      genre: 'Sci-Fi',
+      language: 'English',
+    });
+
+    // Unfiltered query includes genre & language facets (script-sorted) but omits non-filterable author
+    const allRes = queryLocalItems(col.id, new URLSearchParams());
+    assert.deepEqual(allRes.facets.genre, ['Фантастика', 'Sci-Fi']);
+    assert.deepEqual(allRes.facets.language, ['Русский', 'English']);
+    assert.equal('author' in allRes.facets, false);
+
+    // Filtered query still returns unfiltered genre & language facets for modal suggestions
+    const filteredRes = queryLocalItems(col.id, new URLSearchParams('q=Dune'));
+    assert.equal(filteredRes.total, 1);
+    assert.deepEqual(filteredRes.facets.genre, ['Фантастика', 'Sci-Fi']);
+    assert.deepEqual(filteredRes.facets.language, ['Русский', 'English']);
+  });
 });
+
 

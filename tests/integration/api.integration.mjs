@@ -1185,6 +1185,105 @@ describe('PostgreSQL Multi-Family Collections Platform Integration', () => {
       defaultSorted.data.items.map((it) => it.data.name),
       'Guest explicit ?sortBy=author must not leak hidden field ordering'
     );
+
+    // 16. Creatable Select Facets for Genre & Language (even when isFilterable: false) + Guest Privacy
+    const dynamicFacetColRes = await api(baseUrl, '/api/collections', {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        name: 'Dynamic Select Facets Books',
+        fields: [
+          { fieldKey: 'name', catalogKey: 'name', label: 'Title', fieldType: 'text', isRequired: true, showOnCard: true, isFilterable: false, hiddenFromGuests: false },
+          { fieldKey: 'author', catalogKey: 'author', label: 'Author', fieldType: 'text', isRequired: false, showOnCard: true, isFilterable: false, hiddenFromGuests: false },
+          { fieldKey: 'genre', catalogKey: 'genre', label: 'Genre', fieldType: 'text', isRequired: false, showOnCard: true, isFilterable: false, hiddenFromGuests: false },
+          { fieldKey: 'language', catalogKey: 'language', label: 'Language', fieldType: 'text', isRequired: false, showOnCard: true, isFilterable: false, hiddenFromGuests: true },
+        ],
+      },
+    });
+    assert.equal(dynamicFacetColRes.status, 201);
+    const dynamicFacetColId = dynamicFacetColRes.data.collection.id;
+
+    const dynamicSeedItems = [
+      { name: 'Dune', author: 'Frank Herbert', genre: 'Sci-Fi', language: 'English' },
+      { name: 'Метро 2033', author: 'Дмитрий Глуховский', genre: 'Фантастика', language: 'Русский' },
+      { name: 'Neuromancer', author: 'William Gibson', genre: 'Sci-Fi', language: 'English' },
+    ];
+    for (const itemData of dynamicSeedItems) {
+      const created = await api(baseUrl, `/api/collections/${dynamicFacetColId}/items`, {
+        method: 'POST',
+        token: tokenA,
+        body: { data: itemData },
+      });
+      assert.equal(created.status, 201);
+    }
+
+    // Registered user receives populated facets.genre and facets.language even with isFilterable: false
+    const ownerDynamicItems = await api(baseUrl, `/api/collections/${dynamicFacetColId}/items`, {
+      token: tokenA,
+    });
+    assert.equal(ownerDynamicItems.status, 200);
+    assert.deepEqual(ownerDynamicItems.data.facets.genre, ['Фантастика', 'Sci-Fi']);
+    assert.deepEqual(ownerDynamicItems.data.facets.language, ['Русский', 'English']);
+    assert.equal('author' in ownerDynamicItems.data.facets, false);
+
+    // Guest sees visible genre facet & data, but MUST NOT see hiddenFromGuests language in facets or items[].data
+    const facetGuestCreate = await api(baseUrl, '/api/guests', {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        username: 'facet_guest',
+        displayName: 'Facet Guest',
+        password: 'guestpassword123',
+        collectionIds: [dynamicFacetColId],
+      },
+    });
+    assert.equal(facetGuestCreate.status, 201);
+    const facetGuestLogin = await api(baseUrl, '/api/auth/guest-login', {
+      method: 'POST',
+      body: { username: 'facet_guest', password: 'guestpassword123' },
+    });
+    assert.equal(facetGuestLogin.status, 200);
+    const facetGuestToken = facetGuestLogin.data.token;
+
+    const guestDynamicItems = await api(baseUrl, `/api/collections/${dynamicFacetColId}/items`, {
+      token: facetGuestToken,
+    });
+    assert.equal(guestDynamicItems.status, 200);
+    assert.deepEqual(guestDynamicItems.data.facets.genre, ['Фантастика', 'Sci-Fi']);
+    assert.equal('language' in guestDynamicItems.data.facets, false, 'Hidden language must be omitted from Guest facets');
+    assert.equal(
+      guestDynamicItems.data.items.every((it) => !('language' in it.data)),
+      true,
+      'Hidden language must be omitted from Guest items[].data'
+    );
+
+    // Also hide genre from guests and confirm Guest omits both genre and language from facets and items[].data
+    const hideGenreRes = await api(baseUrl, `/api/collections/${dynamicFacetColId}`, {
+      method: 'PUT',
+      token: tokenA,
+      body: {
+        fields: [
+          { fieldKey: 'name', catalogKey: 'name', label: 'Title', fieldType: 'text', isRequired: true, showOnCard: true, isFilterable: false, hiddenFromGuests: false },
+          { fieldKey: 'author', catalogKey: 'author', label: 'Author', fieldType: 'text', isRequired: false, showOnCard: true, isFilterable: false, hiddenFromGuests: false },
+          { fieldKey: 'genre', catalogKey: 'genre', label: 'Genre', fieldType: 'text', isRequired: false, showOnCard: true, isFilterable: false, hiddenFromGuests: true },
+          { fieldKey: 'language', catalogKey: 'language', label: 'Language', fieldType: 'text', isRequired: false, showOnCard: true, isFilterable: false, hiddenFromGuests: true },
+        ],
+      },
+    });
+    assert.equal(hideGenreRes.status, 200);
+
+    const guestHiddenBothItems = await api(baseUrl, `/api/collections/${dynamicFacetColId}/items`, {
+      token: facetGuestToken,
+    });
+    assert.equal(guestHiddenBothItems.status, 200);
+    assert.equal('genre' in guestHiddenBothItems.data.facets, false, 'Hidden genre must be omitted from Guest facets');
+    assert.equal('language' in guestHiddenBothItems.data.facets, false, 'Hidden language must be omitted from Guest facets');
+    assert.equal(
+      guestHiddenBothItems.data.items.every((it) => !('genre' in it.data) && !('language' in it.data)),
+      true,
+      'Hidden genre and language must be omitted from Guest items[].data'
+    );
   });
 });
+
 

@@ -293,6 +293,19 @@ export const STANDARD_FIELD_MAP = new Map<string, StandardFieldCatalogEntry>(
   STANDARD_FIELD_CATALOG.map((entry) => [entry.key, entry])
 );
 
+export const DYNAMIC_SELECT_FIELD_KEYS: ReadonlySet<string> = new Set([
+  'genre',
+  'language',
+]);
+
+export function isDynamicSelectField(
+  field: Pick<CollectionFieldDefinition, 'fieldKey' | 'catalogKey' | 'fieldType'>
+): boolean {
+  if (field.fieldType !== 'text') return false;
+  const effectiveKey = (field.catalogKey?.trim() || field.fieldKey).trim();
+  return DYNAMIC_SELECT_FIELD_KEYS.has(effectiveKey);
+}
+
 export const COLLECTION_PRESETS: readonly CollectionPreset[] = [
   {
     id: 'books',
