@@ -17,14 +17,17 @@ import {
   getPrimaryTitleField,
   renderCollectionIcon,
 } from '../lib/collectionUi';
+import { isDynamicSelectField } from '../lib/fieldCatalog';
 import type { CollectionDetail, CollectionField, CollectionItem } from '../types';
 import { CoverImage } from './CoverImage';
+import { CreatableSelectInput } from './CreatableSelectInput';
 import { ImageFieldInput } from './ImageFieldInput';
 import { MemberStatusTrackers } from './MemberStatusTrackers';
 
 interface DynamicItemModalProps {
   collection: CollectionDetail;
   item: CollectionItem | null; // null = create mode
+  fieldSuggestions?: Record<string, string[]>;
   onClose: () => void;
   onSaved: (item: CollectionItem, isNew: boolean) => void;
   onDeleted: (itemId: string) => void;
@@ -57,6 +60,7 @@ function buildInitialFormData(
 export const DynamicItemModal: React.FC<DynamicItemModalProps> = ({
   collection,
   item,
+  fieldSuggestions,
   onClose,
   onSaved,
   onDeleted,
@@ -175,11 +179,15 @@ export const DynamicItemModal: React.FC<DynamicItemModalProps> = ({
     const val = formData[field.fieldKey];
     const strVal = typeof val === 'string' ? val : '';
     const fieldErr = fieldErrors[field.fieldKey];
+    const isDynamicSelect = isDynamicSelectField(field);
 
     return (
       <div key={field.fieldKey} className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <label className="text-xs font-semibold text-stone-700 flex items-center gap-1.5">
+          <label
+            htmlFor={isDynamicSelect ? `field-${field.fieldKey}` : undefined}
+            className="text-xs font-semibold text-stone-700 flex items-center gap-1.5"
+          >
             {field.label}
             {field.isRequired && <span className="text-rose-500">*</span>}
           </label>
@@ -262,6 +270,15 @@ export const DynamicItemModal: React.FC<DynamicItemModalProps> = ({
             required={field.isRequired}
             placeholder="https://..."
             className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15 focus:bg-white"
+          />
+        ) : isDynamicSelect ? (
+          <CreatableSelectInput
+            id={`field-${field.fieldKey}`}
+            label={field.label}
+            value={strVal}
+            options={fieldSuggestions?.[field.fieldKey] ?? []}
+            required={field.isRequired}
+            onChange={(nextVal) => setFieldValue(field.fieldKey, nextVal)}
           />
         ) : (
           <input

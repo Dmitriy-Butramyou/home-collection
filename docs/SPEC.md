@@ -1219,3 +1219,302 @@ export interface CollectionsManagementPanelProps {
    - Settings top `Navbar` displays only the active setting title (no `Home / Settings /` prefix); `Settings → Collections` provides working `Customize Structure`, `Export CSV`, and `+ New Collection` actions.
 
 
+
+---
+
+## 13. Creatable Select for Genre and Language (`feat/creatable-select-genre-language`)
+
+**Status:** Approved for Implementation  
+**Target Repository:** `Dmitriy-Butramyou/home-collection`  
+**Database Migrations:** None — `genre` and `language` remain `text` fields stored in `collection_items.data` JSONB; distinct values are computed dynamically from existing items in the collection via `facets`.  
+**Pipeline:** `architect` → `engineer` (2 parallel non-overlapping slices) → `tester` → `reviewer`
+
+---
+
+### 13.1 Problem Statement & Goals
+
+In `DynamicItemModal`, the `Genre` (`genre`) and `Language` (`language`) fields currently render as plain free-text `<input type="text">` controls. Users must remember exact spelling and capitalization across items (e.g., `Sci-Fi` vs `sci-fi` vs `Science Fiction`, or `English` vs `english`), which fragments collection filters and facets.
+
+This feature upgrades `Genre` and `Language` in the item create/edit modal to an accessible **Creatable Select** combobox backed by the collection's live distinct values:
+
+1. **Reuse Existing Values Effortlessly:** Opening or focusing the `Genre` or `Language` input displays all existing distinct values from the current collection (sorted with the existing script-aware collation).
+2. **Filter & Create Inline:** Typing filters existing options case-insensitively by substring. When the trimmed input does not match any existing option (case-insensitively), a **`+ Add "<trimmed>"`** option appears in the dropdown, AND simply leaving the typed text in the input and clicking Save also persists the new value directly without requiring an extra click.
+3. **Always Available Regardless of `isFilterable`:** Both the PostgreSQL backend (`GET /api/collections/:id/items`) and Local Guest Mode (`queryLocalItems`) populate `facets[field.fieldKey]` for `genre` and `language` even when a user has toggled `isFilterable: false` on those fields, while strictly respecting Guest `hiddenFromGuests` privacy.
+4. **Zero Schema or Data Breaking Changes:** `genre` and `language` keep `fieldType: 'text'` and existing `validateItemDataAgainstFields` rules; all existing items and collections work immediately with no migration.
+
+---
+
+### 13.2 Parallel File Ownership Slices (Strictly Non-Overlapping)
+
+Parallel `engineer` subagents **MUST ONLY** create or modify files in their assigned slice. No file appears in more than one slice.
+
+| Slice | Owner Role | Exact Files (Create / Modify) |
+| --- | --- | --- |
+| **Slice A** | Shared Core, Backend/Local Facets & Unit/Integration Tests | `src/lib/fieldCatalog.ts` (MODIFY)<br>`src/lib/creatableSelect.ts` (NEW)<br>`src/server/items.ts` (MODIFY)<br>`src/lib/localGuestStore.ts` (MODIFY)<br>`tests/unit/fieldCatalog.test.ts` (MODIFY)<br>`tests/unit/creatableSelect.test.ts` (NEW)<br>`tests/unit/localGuestStore.test.ts` (MODIFY)<br>`tests/integration/api.integration.mjs` (MODIFY) |
+| **Slice B** | Frontend Components | `src/components/CreatableSelectInput.tsx` (NEW)<br>`src/components/DynamicItemModal.tsx` (MODIFY)<br>`src/components/CollectionWorkspace.tsx` (MODIFY) |
+
+> **Coordination Rule:** Slice B MUST import `isDynamicSelectField` from `../lib/fieldCatalog` and `getCreatableSelectState` from `../lib/creatableSelect` using the exact frozen signatures in Section 13.3 below.
+
+---
+
+### 13.3 Shared Field Metadata & Pure Helpers (Slice A)
+
+Both modules MUST remain **strictly browser- and server-safe** (zero Node.js built-ins, zero DOM/window globals, zero React/Express imports).
+
+#### A. `src/lib/fieldCatalog.ts` (MODIFY)
+
+Export the following constant and predicate:
+
+```ts
+export const DYNAMIC_SELECT_FIELD_KEYS: ReadonlySet<string> = new Set([
+  'genre',
+  'language',
+]);
+
+export function isDynamicSelectField(
+  field: Pick<CollectionFieldDefinition, 'fieldKey' | 'catalogKey' | 'fieldType'>
+): boolean {
+  if (field.fieldType !== 'text') return false;
+  const effectiveKey = (field.catalogKey?.trim() || field.fieldKey).trim();
+  return DYNAMIC_SELECT_FIELD_KEYS.has(effectiveKey);
+}
+```
+
+- Returns `true` **only** when `field.fieldType === 'text'` AND `(field.catalogKey?.trim() || field.fieldKey).trim()` is in `DYNAMIC_SELECT_FIELD_KEYS` (`'genre'` or `'language'`).
+- Returns `false` for non-text field types (e.g., `'select'`, `'textarea'`, `'number'`), even if `fieldKey` is `'genre'` or `'language'`.
+- Returns `true` for a renamed custom `fieldKey` whose `catalogKey` is `'genre'` or `'language'` (as long as `fieldType === 'text'`), and `true` when `catalogKey` is `null`/`undefined`/`''` and `fieldKey` is `'genre'` or `'language'`.
+- Returns `false` when `catalogKey` is set to another catalog key (e.g., `catalogKey: 'author'`).
+
+#### B. `src/lib/creatableSelect.ts` (NEW)
+
+Export the following interface and pure helper:
+
+```ts
+export interface CreatableSelectState {
+  normalizedOptions: string[];
+  filteredOptions: string[];
+  trimmedInput: string;
+  exactMatch: string | null;
+  canCreate: boolean;
+}
+
+export function getCreatableSelectState(
+  options: readonly string[],
+  inputValue: string
+): CreatableSelectState
+```
+
+Exact behavior:
+1. **`normalizedOptions`**:
+   - Iterate `options` in original order.
+   - Trim each value; skip empty/whitespace-only strings.
+   - Deduplicate **case-insensitively** (`trimmed.toLowerCase()`), keeping the first occurrence's original casing and order.
+2. **`trimmedInput`**: `inputValue.trim()`.
+3. **`filteredOptions`**:
+   - If `trimmedInput === ''`: return a copy of `normalizedOptions` (all normalized options).
+   - Otherwise: return `normalizedOptions.filter((opt) => opt.toLowerCase().includes(trimmedInput.toLowerCase()))`.
+4. **`exactMatch`**:
+   - If `trimmedInput === ''`: `null`.
+   - Otherwise: the first entry in `normalizedOptions` where `opt.toLowerCase() === trimmedInput.toLowerCase()`, or `null` if none matches.
+5. **`canCreate`**:
+   - `Boolean(trimmedInput) && exactMatch === null`.
+
+---
+
+### 13.4 Backend & Local Guest Mode Facets (Slice A)
+
+#### A. `src/server/items.ts` (MODIFY)
+
+- Import `isDynamicSelectField` from `'../lib/fieldCatalog'`.
+- In `GET /api/collections/:id/items`, update the `facets` loop (which iterates strictly over `visibleFields`):
+  ```ts
+  // Compute available facets from visible filterable or dynamic-select fields across the whole collection
+  const facets: Record<string, string[]> = {};
+  for (const field of visibleFields) {
+    if (!field.isFilterable && !isDynamicSelectField(field)) continue;
+    const distinct = new Set<string>();
+    for (const item of allHydrated) {
+      const val = item.data[field.fieldKey];
+      if (val !== null && val !== undefined && String(val).trim() !== '') {
+        distinct.add(String(val).trim());
+      }
+    }
+    facets[field.fieldKey] = Array.from(distinct).sort(compareTextWithScriptOrder);
+  }
+  ```
+- Existing `POST /api/collections/:id/items` and `PUT /api/collections/:id/items/:itemId` require no changes: `validateItemDataAgainstFields` already trims and validates `fieldType: 'text'` up to 500 characters.
+- Note: `CollectionWorkspace` derives filter-drawer fields exclusively from `collection.fields.filter((f) => f.isFilterable)`, so computing `facets[field.fieldKey]` when `isFilterable === false && isDynamicSelectField(field)` does **not** expose an unwanted filter dropdown in the Filter Drawer—it solely supplies suggestions to `DynamicItemModal`.
+
+#### B. `src/lib/localGuestStore.ts` (MODIFY)
+
+- Import `isDynamicSelectField` from `'./fieldCatalog'`.
+- In `queryLocalItems`, update the `facets` loop with the identical condition:
+  ```ts
+  const facets: Record<string, string[]> = {};
+  for (const field of col.fields) {
+    if (!field.isFilterable && !isDynamicSelectField(field)) continue;
+    const values = new Set<string>();
+    for (const item of allItems) {
+      const val = item.data[field.fieldKey];
+      if (val !== null && val !== undefined && String(val).trim() !== '') {
+        values.add(String(val).trim());
+      }
+    }
+    facets[field.fieldKey] = Array.from(values).sort(compareTextWithScriptOrder);
+  }
+  ```
+
+---
+
+### 13.5 Frontend UI Components (Slice B)
+
+#### A. `src/components/CreatableSelectInput.tsx` (NEW)
+
+Reusable, accessible creatable combobox styled in the existing warm editorial Tailwind CSS v4 theme (`stone-50`/`stone-200`/`stone-900` inputs, white elevated popover, `amber` create-row accent).
+
+##### Props Interface
+```ts
+export interface CreatableSelectInputProps {
+  id?: string;
+  label: string;
+  value: string;
+  options: readonly string[];
+  required?: boolean;
+  placeholder?: string;
+  disabled?: boolean;
+  onChange: (nextValue: string) => void;
+}
+```
+
+##### Required Behavior & Accessibility
+1. **ARIA Combobox Pattern:**
+   - `<input type="text">` has `id={inputId}`, `role="combobox"`, `aria-autocomplete="list"`, `aria-expanded={isOpen}`, `aria-controls={listboxId}`, `aria-activedescendant={activeOptionId}`, `autoComplete="off"`, `required={required}`, `disabled={disabled}`, and `placeholder={placeholder ?? `Select or type ${label.toLowerCase()}...`}`.
+   - Popover list has `id={listboxId}` and `role="listbox"` with `aria-label={`${label} options`}`.
+   - Each selectable row (existing option or `+ Add "<trimmed>"` row) has a unique `id`, `role="option"`, and `aria-selected={isSelected}`.
+2. **State Derivation:**
+   - Compute `{ normalizedOptions, filteredOptions, trimmedInput, exactMatch, canCreate } = useMemo(() => getCreatableSelectState(options, value), [options, value])`.
+   - Build the interactive option list: all `filteredOptions` followed by the create option (when `canCreate === true`).
+   - Clamp or reset `highlightedIndex` whenever the option count changes or the dropdown closes.
+3. **Inline Controls (inside the relative input wrapper):**
+   - **Clear (`X`) button**: rendered when `value.length > 0 && !disabled`. Clicking calls `onChange('')`, opens the dropdown, and focuses the input. `aria-label={`Clear ${label}`}`.
+   - **Chevron toggle button**: `ChevronDown` (rotates 180° when `isOpen`). Clicking toggles `isOpen` and focuses the input when opening. `aria-label={isOpen ? `Close ${label} options` : `Open ${label} options`}`.
+4. **Direct Typing & Save Without Extra Click:**
+   - Typing calls `onChange(e.target.value)` immediately and opens the dropdown.
+   - If the user types a new value (e.g., `"Cyberpunk"`) and clicks the modal's Save button without clicking `+ Add "Cyberpunk"`, `formData[field.fieldKey]` already holds `"Cyberpunk"` and saves cleanly.
+5. **Option Selection & Create Row:**
+   - Option buttons use `onMouseDown={(e) => e.preventDefault()}` so clicking does not blur the input before `onClick` fires.
+   - Selecting an existing option calls `onChange(option)` and closes the dropdown.
+   - Currently selected option (case-insensitively matching `exactMatch`) displays a subtle `Check` icon (`lucide-react`).
+   - When `canCreate === true`, render a distinct row with `Plus` icon and text `Add "${trimmedInput}"` (separated by a top border if `filteredOptions.length > 0`). Clicking calls `onChange(trimmedInput)` and closes the dropdown.
+   - When `normalizedOptions.length === 0 && !canCreate`, render a subtle non-interactive hint (`No existing ${label.toLowerCase()} values yet — type to add one.`).
+6. **Keyboard Navigation (`onKeyDown`):**
+   - `ArrowDown`: prevents default; opens dropdown if closed (highlighting index `0` if options exist), or advances `highlightedIndex` with wrap-around.
+   - `ArrowUp`: prevents default; opens dropdown if closed (highlighting last option if options exist), or decrements `highlightedIndex` with wrap-around.
+   - `Enter`: when `isOpen && highlightedIndex >= 0` and a valid option is highlighted, calls `e.preventDefault()`, selects that option (`onChange(selectedValue)`), and closes the dropdown. When no option is highlighted (`highlightedIndex === -1`), does **not** prevent default so standard form submission still works.
+   - `Escape`: when `isOpen`, calls `e.preventDefault()`, `e.stopPropagation()`, and closes the dropdown without closing the surrounding modal.
+   - `Tab`: closes the dropdown and lets focus advance naturally.
+7. **Click-Outside Dismissal:**
+   - Attach a `document` `mousedown` listener while `isOpen` is `true`; close the dropdown when clicking outside the component's root ref.
+
+#### B. `src/components/DynamicItemModal.tsx` (MODIFY)
+
+1. Import `isDynamicSelectField` from `'../lib/fieldCatalog'` and `CreatableSelectInput` from `'./CreatableSelectInput'`.
+2. Extend `DynamicItemModalProps`:
+   ```ts
+   interface DynamicItemModalProps {
+     collection: CollectionDetail;
+     item: CollectionItem | null; // null = create mode
+     fieldSuggestions?: Record<string, string[]>;
+     onClose: () => void;
+     onSaved: (item: CollectionItem, isNew: boolean) => void;
+     onDeleted: (itemId: string) => void;
+     onUpdateStatus: (
+       itemId: string,
+       userId: string,
+       statusLabelId: string,
+       completedAt?: string | null
+     ) => Promise<void>;
+   }
+   ```
+3. In `renderFieldInput(field)`:
+   - Link `<label htmlFor={`field-${field.fieldKey}`}>` for dynamic-select fields.
+   - When `isDynamicSelectField(field)` is `true`, render:
+     ```tsx
+     <CreatableSelectInput
+       id={`field-${field.fieldKey}`}
+       label={field.label}
+       value={strVal}
+       options={fieldSuggestions?.[field.fieldKey] ?? []}
+       required={field.isRequired}
+       onChange={(nextVal) => setFieldValue(field.fieldKey, nextVal)}
+     />
+     ```
+   - All other field types (`image`, `textarea`, `select`, `boolean`, `date`, `number`, `currency`, `url`, and other `text` fields) remain unchanged.
+
+#### C. `src/components/CollectionWorkspace.tsx` (MODIFY)
+
+1. Pass `fieldSuggestions={itemsData?.facets}` to `<DynamicItemModal />`:
+   ```tsx
+   <DynamicItemModal
+     collection={collection}
+     item={modalItem}
+     fieldSuggestions={itemsData?.facets}
+     onClose={() => setModalItem(undefined)}
+     ...
+   />
+   ```
+2. Because `onSaved` and `onDeleted` already invalidate the default cache and invoke `loadItems()`, any newly created `Genre` or `Language` value immediately appears in `itemsData.facets` for subsequent item creations/edits.
+
+---
+
+### 13.6 Security & Privacy Invariants
+
+1. **Guest Hidden-Field & Search-Oracle Protection:**
+   - In `GET /api/collections/:id/items`, `facets` is computed strictly over `visibleFields` (`isGuest ? fields.filter((f) => !f.hiddenFromGuests) : fields`) and `allHydrated` (already passed through `sanitizeItemForGuest`).
+   - If a collection marks `genre` or `language` with `hiddenFromGuests: true`, `facets.genre` / `facets.language` MUST NOT be present in Guest responses, even though `isDynamicSelectField(field)` is `true`.
+2. **Guest Read-Only Enforcement:**
+   - Named read-only Guests cannot create or edit items (`collection.canEdit === false`, global `enforceGuestReadOnly`, and `requireUser` on `POST`/`PUT` item routes).
+3. **Validation & XSS Safety:**
+   - Values selected or created through `CreatableSelectInput` are plain strings rendered via React text nodes (no `dangerouslySetInnerHTML`) and validated server-side by `validateItemDataAgainstFields` (`text` max length 500, trimmed).
+
+---
+
+### 13.7 Edge Cases
+
+1. **Empty Collection / No Existing Values Yet:** `fieldSuggestions?.[field.fieldKey]` is `[]` or `undefined` → dropdown displays the subtle hint (`No existing genre values yet — type to add one.`), and typing immediately shows `+ Add "<typed>"` and saves directly on submit.
+2. **Case-Insensitive Duplicate Prevention in Suggestions:** If options contain `['Fantasy', 'fantasy', '  Fantasy  ']`, `getCreatableSelectState` deduplicates them to `['Fantasy']`; typing `'fantasy'` or `'  FANTASY '` matches `'Fantasy'` as `exactMatch` and sets `canCreate = false` (preventing a redundant `+ Add "fantasy"` row).
+3. **Whitespace-Only Input:** Typing `'   '` results in `trimmedInput === ''`, `exactMatch === null`, `canCreate === false`, and `filteredOptions === normalizedOptions`; saving submits `null` (or triggers required-field error if `field.isRequired`).
+4. **Active Filters in Workspace:** `facets` in both `src/server/items.ts` and `src/lib/localGuestStore.ts` are computed from `allHydrated` / `allItems` (unfiltered), so `DynamicItemModal` always shows all existing `Genre` and `Language` values in the collection even when a search or filter is active in the workspace.
+5. **Field With `isFilterable: false`:** If a user unchecks "Filterable" on `Genre` or `Language` in Collection Builder, `facets` still populates `genre`/`language` for the modal combobox without adding them to the workspace Filter Drawer.
+6. **Non-Text Field Named `genre`/`language`:** If a custom field has `fieldKey: 'genre'` and `fieldType: 'select'`, `isDynamicSelectField` returns `false`, so it continues rendering as a standard `<select>` with its configured `field.options`.
+7. **Script / Multilingual Values:** Cyrillic, accented Latin, and numeric values (e.g., `Фантастика`, `Русский`, `English`, `日本語`) are sorted via `compareTextWithScriptOrder` and filtered case-insensitively with `.toLowerCase().includes(...)`.
+8. **Pressing `Escape` Inside Open Dropdown:** Closes only the combobox listbox (`e.stopPropagation()`) without accidentally dismissing the modal.
+
+---
+
+### 13.8 Testable Acceptance Criteria
+
+#### Automated Verification (Slice A + Full Suite)
+1. **`npm run lint`** passes with zero TypeScript errors (`"strict": true`).
+2. **`npm test`** passes including:
+   - `tests/unit/fieldCatalog.test.ts`:
+     - `isDynamicSelectField` returns `true` for `text` fields with `fieldKey`/`catalogKey` `'genre'` or `'language'` (including custom `fieldKey` with `catalogKey: 'genre'`), and `false` for non-`text` field types (`select`, `textarea`, `number`) or other catalog/field keys (`author`, `name`, `group`).
+   - `tests/unit/creatableSelect.test.ts` (NEW):
+     - `getCreatableSelectState` trims and deduplicates options case-insensitively while preserving first-seen casing and order.
+     - Filters options case-insensitively by substring.
+     - Detects case-insensitive `exactMatch` (including surrounding whitespace) and sets `canCreate = false`.
+     - Sets `canCreate = true` with `exactMatch = null` when `trimmedInput` is non-empty and not an exact match.
+     - Returns `canCreate = false` and all `normalizedOptions` for empty or whitespace-only input.
+   - `tests/unit/localGuestStore.test.ts`:
+     - `queryLocalItems` includes `facets.genre` and `facets.language` with distinct sorted values even when both fields have `isFilterable: false`.
+3. **`npm run build`** succeeds cleanly (both Vite client bundle and `dist/server.cjs`).
+4. **PostgreSQL 16 Integration Suite** (`TEST_DATABASE_URL=... node --test 'tests/integration/api.integration.mjs'`):
+   - `GET /api/collections/:id/items` returns populated `facets.genre` and `facets.language` for registered users even when `genre` and `language` have `isFilterable: false`.
+   - When `genre` or `language` is marked `hiddenFromGuests: true`, Guest `GET /api/collections/:id/items` omits those keys from both `facets` and `items[].data`.
+
+#### End-to-End UI Verification
+5. **Create & Edit Item Modal (Desktop & Mobile):**
+   - Opening Add Item or Edit Item on a collection with `Genre` and `Language` renders the creatable combobox (`role="combobox"`) for both fields, while `Author` / `Title` / other `text` fields remain standard text inputs.
+   - Focusing/clicking `Genre` or `Language` opens the listbox with existing values from the collection.
+   - Typing filters suggestions live; typing a novel value displays `+ Add "<value>"`; clicking `+ Add "<value>"` or directly clicking Save persists the new value, and reopening Add Item shows the newly added value in the dropdown.
+   - Keyboard navigation (`ArrowDown`, `ArrowUp`, `Enter`, `Escape`), clear (`X`) button, chevron toggle, and click-outside dismissal all operate cleanly without layout overflow.

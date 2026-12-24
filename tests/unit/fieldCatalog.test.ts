@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   buildFieldsFromPreset,
   COLLECTION_PRESETS,
+  DYNAMIC_SELECT_FIELD_KEYS,
   generateCustomFieldKey,
+  isDynamicSelectField,
   sanitizeItemForGuest,
   STANDARD_FIELD_CATALOG,
   validateItemDataAgainstFields,
@@ -178,5 +180,40 @@ describe('fieldCatalog', () => {
       name: 'The Left Hand of Darkness',
       author: 'Ursula K. Le Guin',
     });
+  });
+
+  it('isDynamicSelectField identifies text genre and language fields and rejects non-text or other keys', () => {
+    assert.deepEqual(Array.from(DYNAMIC_SELECT_FIELD_KEYS).sort(), ['genre', 'language']);
+
+    // Standard text genre and language fields
+    assert.equal(isDynamicSelectField({ fieldKey: 'genre', catalogKey: 'genre', fieldType: 'text' }), true);
+    assert.equal(isDynamicSelectField({ fieldKey: 'language', catalogKey: 'language', fieldType: 'text' }), true);
+
+    // Without catalogKey (null, undefined, empty string)
+    assert.equal(isDynamicSelectField({ fieldKey: 'genre', catalogKey: null, fieldType: 'text' }), true);
+    assert.equal(isDynamicSelectField({ fieldKey: 'language', fieldType: 'text' }), true);
+    assert.equal(isDynamicSelectField({ fieldKey: 'genre', catalogKey: '   ', fieldType: 'text' }), true);
+
+    // Custom fieldKey backed by genre/language catalogKey
+    assert.equal(
+      isDynamicSelectField({ fieldKey: 'custom_primary_genre', catalogKey: 'genre', fieldType: 'text' }),
+      true
+    );
+    assert.equal(
+      isDynamicSelectField({ fieldKey: 'custom_edition_lang', catalogKey: ' language ', fieldType: 'text' }),
+      true
+    );
+
+    // Non-text field types are never dynamic-select
+    assert.equal(isDynamicSelectField({ fieldKey: 'genre', catalogKey: 'genre', fieldType: 'select' }), false);
+    assert.equal(isDynamicSelectField({ fieldKey: 'genre', catalogKey: 'genre', fieldType: 'textarea' }), false);
+    assert.equal(isDynamicSelectField({ fieldKey: 'language', catalogKey: 'language', fieldType: 'number' }), false);
+    assert.equal(isDynamicSelectField({ fieldKey: 'language', catalogKey: 'language', fieldType: 'boolean' }), false);
+
+    // Other catalog or custom keys return false
+    assert.equal(isDynamicSelectField({ fieldKey: 'author', catalogKey: 'author', fieldType: 'text' }), false);
+    assert.equal(isDynamicSelectField({ fieldKey: 'name', catalogKey: 'name', fieldType: 'text' }), false);
+    assert.equal(isDynamicSelectField({ fieldKey: 'group', catalogKey: 'group', fieldType: 'text' }), false);
+    assert.equal(isDynamicSelectField({ fieldKey: 'genre', catalogKey: 'author', fieldType: 'text' }), false);
   });
 });

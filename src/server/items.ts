@@ -7,6 +7,7 @@ import {
 } from '../lib/coverCache';
 import { query } from '../lib/db';
 import {
+  isDynamicSelectField,
   sanitizeItemForGuest,
   validateItemDataAgainstFields,
   type StatusColor,
@@ -284,10 +285,10 @@ export function registerItemRoutes(app: Express): void {
         };
       });
 
-      // Compute available facets from visible filterable fields across the whole collection
+      // Compute available facets from visible filterable or dynamic-select fields across the whole collection
       const facets: Record<string, string[]> = {};
       for (const field of visibleFields) {
-        if (!field.isFilterable) continue;
+        if (!field.isFilterable && !isDynamicSelectField(field)) continue;
         const distinct = new Set<string>();
         for (const item of allHydrated) {
           const val = item.data[field.fieldKey];

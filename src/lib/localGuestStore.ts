@@ -1,4 +1,5 @@
 import {
+  isDynamicSelectField,
   validateItemDataAgainstFields,
   type CollectionFieldDefinition,
   type StatusColor,
@@ -634,10 +635,10 @@ export function queryLocalItems(
   const rawItems = store.itemsByCollection[col.id] || [];
   const allItems = rawItems.map((it) => toCollectionItem(col, it));
 
-  // Build facets from all items
+  // Build facets from all items (filterable and dynamic-select fields)
   const facets: Record<string, string[]> = {};
   for (const field of col.fields) {
-    if (!field.isFilterable) continue;
+    if (!field.isFilterable && !isDynamicSelectField(field)) continue;
     const values = new Set<string>();
     for (const item of allItems) {
       const val = item.data[field.fieldKey];

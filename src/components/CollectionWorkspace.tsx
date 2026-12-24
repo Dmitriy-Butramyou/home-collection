@@ -1103,6 +1103,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
         <DynamicItemModal
           collection={collection}
           item={modalItem}
+          fieldSuggestions={itemsData?.facets}
           onClose={() => setModalItem(undefined)}
           onSaved={(savedItem, isNew) => {
             if (isNew) {
