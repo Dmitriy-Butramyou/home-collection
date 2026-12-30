@@ -1518,3 +1518,491 @@ export interface CreatableSelectInputProps {
    - Focusing/clicking `Genre` or `Language` opens the listbox with existing values from the collection.
    - Typing filters suggestions live; typing a novel value displays `+ Add "<value>"`; clicking `+ Add "<value>"` or directly clicking Save persists the new value, and reopening Add Item shows the newly added value in the dropdown.
    - Keyboard navigation (`ArrowDown`, `ArrowUp`, `Enter`, `Escape`), clear (`X`) button, chevron toggle, and click-outside dismissal all operate cleanly without layout overflow.
+
+
+---
+
+## 14. Random Choose Wheel & Slot-Machine Picker (`feat/random-choose-wheel`)
+
+**Status:** Approved for Implementation  
+**Target Repository:** `Dmitriy-Butramyou/home-collection`  
+**Database Migrations:** None — operates purely over existing `GET /api/collections/:id/items` (and Local Guest Mode `queryLocalItems`) read endpoints with zero backend or schema changes.  
+**Pipeline:** `architect` → `engineer` (3 parallel non-overlapping slices) → `tester` → `reviewer`
+
+---
+
+### 14.1 Problem Statement & Goals
+
+Users with rich personal or family collections (e.g., Books, Vinyl Records, Board Games, Movies) often want a fun, fair way to decide what to read, listen to, or play next—either across the entire collection or narrowed down by in-modal filters (such as unread books, a specific genre, or a family member's backlog).
+
+This feature adds a warm, vintage editorial **Random Choose Wheel & Slot-Machine Picker** accessible directly from `CollectionWorkspace`:
+
+1. **Adaptive Fair Picker (`<= 16` vs `> 16` items):**
+   - **Choice Wheel (`1..16` items):** Custom SVG circular wheel in a warm vintage editorial palette (6-tone muted cream, sage, ochre, slate, blush, terracotta) with a double charcoal/cream rim, top downward triangular pointer, radial slice labels, stationary center medallion with `Dice5` icon, and smooth cubic-bezier spin deceleration.
+   - **Slot-Machine Reel (`> 16` items):** Automatically switches to a matching vintage-framed vertical slot reel showing 5 rows at a time (`56px` each, `280px` viewport) with cream top/bottom fade masks, highlighted center selection band with inward left/right pointers, palette accent bars, miniature cover thumbnails, and smooth vertical deceleration—keeping large collections crisp and legible without cramped 50-slice wedges.
+2. **In-Modal Filtering & Session Exclusions:**
+   - Initializes from the workspace's active filters (`q`, `fieldFilters`, `statusUserId`, `statusLabelId`) and seeds immediately from `initialItems` to avoid initial flicker, then allows independent filtering inside the modal via `GET /api/collections/:id/items?...&pageSize=500`.
+   - Supports **"Exclude & Spin Again"** to temporarily omit previously picked items during the current modal session, with a one-click restore pill showing excluded count.
+3. **Winner Reveal & Quick Actions:**
+   - Displays the selected item's cover (`CoverImage`), title, and up to 3 `showOnCard` metadata chips, with **`Open Item`** (closes picker and opens `DynamicItemModal`), **`Spin Again`**, and **`Exclude & Spin Again`**.
+4. **Universal Access (Registered Users, Local Guests & Read-Only Guests):**
+   - Visible to **both editors and read-only Guests** whenever the collection has `> 0` items. Strictly read-only (`GET` only), respecting all Guest hidden-field and search-oracle invariants automatically.
+
+---
+
+### 14.2 Parallel File Ownership Slices (Strictly Non-Overlapping)
+
+Parallel `engineer` subagents **MUST ONLY** create or modify files in their assigned slice. No file appears in more than one slice.
+
+| Slice | Owner Role | Exact Files (Create / Modify) |
+| --- | --- | --- |
+| **Slice A** | Pure Domain & Animation Math + Unit Tests | `src/lib/randomPicker.ts` (NEW)<br>`tests/unit/randomPicker.test.ts` (NEW) |
+| **Slice B** | Wheel & Slot Reel Visual Components | `src/components/RandomChoiceWheel.tsx` (NEW)<br>`src/components/RandomChoiceSlotReel.tsx` (NEW) |
+| **Slice C** | Picker Modal & Workspace Integration | `src/components/RandomPickerModal.tsx` (NEW)<br>`src/components/CollectionWorkspace.tsx` (MODIFY) |
+
+> **Coordination Rule:** Slices B and C MUST import types and helpers from `../lib/randomPicker` using the exact frozen signatures in Section 14.3, and Slice C MUST render `RandomChoiceWheel` and `RandomChoiceSlotReel` using the exact frozen prop interfaces in Section 14.4.
+
+---
+
+### 14.3 Frozen Domain & Animation Math Contract — Slice A (`src/lib/randomPicker.ts`)
+
+`src/lib/randomPicker.ts` MUST be **strictly browser- and server-safe** (zero Node.js built-ins, zero DOM-only globals required at import time, zero React/Express imports).
+
+#### Exported Constants, Types & Signatures
+
+```ts
+import type { CollectionField, CollectionItem } from '../types';
+
+export const WHEEL_MAX_ITEMS = 16;
+
+export interface WheelSliceColor {
+  bg: string;
+  text: string;
+}
+
+export const WHEEL_PALETTE: readonly WheelSliceColor[] = [
+  { bg: '#efe3cc', text: '#2d2a26' }, // warm cream
+  { bg: '#8a9677', text: '#faf6ef' }, // sage green
+  { bg: '#c99c52', text: '#faf6ef' }, // vintage ochre
+  { bg: '#506270', text: '#faf6ef' }, // slate blue
+  { bg: '#e3bfb1', text: '#2d2a26' }, // muted blush
+  { bg: '#b85c3e', text: '#faf6ef' }, // terracotta
+] as const;
+
+export type PickerMode = 'wheel' | 'slot';
+
+export interface SlotReelStripOptions {
+  totalSlots?: number;
+  targetIndex?: number;
+  random?: () => number;
+}
+
+export interface SlotReelStripResult<T> {
+  strip: T[];
+  winnerSlotIndex: number;
+}
+
+export function getPickerMode(itemCount: number): PickerMode;
+
+export function getWheelSliceColors(count: number): WheelSliceColor[];
+
+export function pickRandomIndex(count: number, random?: () => number): number;
+
+export function computeWheelTargetRotation(
+  currentRotationDeg: number,
+  winnerIndex: number,
+  sliceCount: number,
+  extraSpins?: number,
+  jitterRatio?: number
+): number;
+
+export function buildSlotReelStrip<T>(
+  items: readonly T[],
+  winnerIndex: number,
+  options?: SlotReelStripOptions
+): SlotReelStripResult<T>;
+
+export function truncateWheelLabel(label: string, maxChars?: number): string;
+
+export function getItemDisplayTitle(
+  item: CollectionItem,
+  titleField: CollectionField | null
+): string;
+```
+
+#### Exact Behavioral & Mathematical Specifications
+
+1. **`getPickerMode(itemCount: number): PickerMode`**
+   - Returns `'wheel'` when `itemCount <= WHEEL_MAX_ITEMS` (`<= 16`), and `'slot'` when `itemCount > WHEEL_MAX_ITEMS` (`> 16`).
+
+2. **`getWheelSliceColors(count: number): WheelSliceColor[]`**
+   - If `count <= 0` or `!Number.isFinite(count)`: return `[]`.
+   - Let `n = Math.floor(count)`.
+   - If `n === 1`: return `[WHEEL_PALETTE[0]]`.
+   - For `i = 0 .. n - 1`: assign `WHEEL_PALETTE[i % WHEEL_PALETTE.length]`.
+   - **Wrap-around guard (for `n >= 2`):** If the last slice `n - 1` would receive `WHEEL_PALETTE[0]` (i.e., `(n - 1) % WHEEL_PALETTE.length === 0`, such as `n = 7` or `n = 13`), assign `WHEEL_PALETTE[1]` instead (since `1 !== 0` and `1 !== WHEEL_PALETTE.length - 1 = 5`).
+   - **Invariants:**
+     - `result.length === n`.
+     - For every `1 <= i < n`: `result[i].bg !== result[i - 1].bg`.
+     - For `n >= 2`: `result[n - 1].bg !== result[0].bg`.
+
+3. **`pickRandomIndex(count: number, random?: () => number): number`**
+   - If `!Number.isFinite(count) || Math.floor(count) <= 0`: return `-1`.
+   - Let `n = Math.floor(count)`. If `n === 1`: return `0`.
+   - If `random` is provided:
+     - Call `const r = random();`
+     - Clamp into `[0, 1)`: if `!Number.isFinite(r) || r <= 0` use `0`; if `r >= 1` return `n - 1`; otherwise return `Math.floor(r * n)`.
+   - If `random` is omitted:
+     - If `typeof globalThis.crypto?.getRandomValues === 'function'`, perform rejection sampling on a `Uint32Array(1)` (`const limit = Math.floor(0x100000000 / n) * n;`, loop until `val < limit`, return `val % n`) for uniform distribution with zero modulo bias.
+     - Otherwise fallback to `Math.floor(Math.random() * n)`.
+
+4. **`computeWheelTargetRotation(currentRotationDeg, winnerIndex, sliceCount, extraSpins = 6, jitterRatio = 0): number`**
+   - **Frozen Angle Convention (MUST be shared identically by `RandomChoiceWheel.tsx` and `tests/unit/randomPicker.test.ts`):**
+     - `0°` is **12 o'clock (top)**, increasing **clockwise** (`90°` = 3 o'clock, `180°` = 6 o'clock, `270°` = 9 o'clock).
+     - For `sliceCount >= 1`, `sliceAngle = 360 / sliceCount`.
+     - In the wheel's unrotated local coordinate system, slice `i` (`0 <= i < sliceCount`) spans `[i * sliceAngle, (i + 1) * sliceAngle]` clockwise from 12 o'clock, with bisector `sliceCenterDeg = (i + 0.5) * sliceAngle`.
+     - When the wheel is rotated clockwise by `rotationDeg` (CSS `transform: rotate(${rotationDeg}deg)`), local angle `theta` appears at screen angle `(theta + rotationDeg) mod 360`.
+     - Conversely, the local wheel angle currently positioned under the top 12 o'clock pointer (`0°`) is:
+       `localAngleAtPointer = ((360 - (rotationDeg % 360)) % 360 + 360) % 360`.
+   - **Calculation:**
+     - If `sliceCount <= 0` or `!Number.isFinite(sliceCount)`: return `currentRotationDeg`.
+     - Normalize `safeWinner = ((Math.trunc(winnerIndex) % sliceCount) + sliceCount) % sliceCount`.
+     - `sliceAngle = 360 / sliceCount`.
+     - Clamp `clampedJitter = Math.max(-0.3, Math.min(0.3, Number.isFinite(jitterRatio) ? jitterRatio : 0))`.
+       - Because `clampedJitter ∈ [-0.3, 0.3]`, the landing point is strictly inside `[safeWinner * sliceAngle + 0.2 * sliceAngle, (safeWinner + 1) * sliceAngle - 0.2 * sliceAngle]`, never on a slice boundary.
+     - `targetLocalDeg = (safeWinner + 0.5 + clampedJitter) * sliceAngle`.
+     - `desiredMod = ((360 - (targetLocalDeg % 360)) % 360 + 360) % 360`.
+     - `currentMod = ((currentRotationDeg % 360) + 360) % 360`.
+     - `deltaToTarget = (desiredMod - currentMod + 360) % 360`.
+     - `spins = Math.max(1, Math.floor(Number.isFinite(extraSpins) ? extraSpins : 6))`.
+     - Return `currentRotationDeg + spins * 360 + deltaToTarget`.
+   - **Invariants:**
+     - Strictly monotonically increasing: `targetRotation >= currentRotationDeg + spins * 360 > currentRotationDeg`.
+     - Landing accuracy: `Math.floor((((360 - (targetRotation % 360)) % 360 + 360) % 360) / (360 / sliceCount)) % sliceCount === safeWinner`.
+
+5. **`buildSlotReelStrip<T>(items, winnerIndex, options?): SlotReelStripResult<T>`**
+   - Defaults: `totalSlots = 42`, `targetIndex = 36` (leaving 5 trailing buffer items at indices `37..41`).
+   - If `items.length === 0`: return `{ strip: [], winnerSlotIndex: -1 }`.
+   - Clamp `safeTotal = Math.max(5, Math.floor(options?.totalSlots ?? 42))`.
+   - Clamp `winnerSlotIndex = Math.min(Math.max(0, Math.floor(options?.targetIndex ?? 36)), safeTotal - 1)`.
+   - Normalize `safeWinner = ((Math.trunc(winnerIndex) % items.length) + items.length) % items.length`.
+   - Construction rules:
+     - `items.length === 1`: fill all `safeTotal` slots with `items[0]`.
+     - `items.length === 2`: use alternating index `(safeWinner + Math.abs(slot - winnerSlotIndex)) % 2` for every slot `0 <= slot < safeTotal`. Guarantees `strip[winnerSlotIndex] === items[safeWinner]` and zero back-to-back duplicates.
+     - `items.length >= 3`: iterate `slot = 0 .. safeTotal - 1`:
+       - If `slot === winnerSlotIndex`, pick `safeWinner`.
+       - Otherwise, collect candidate indices `idx ∈ [0, items.length - 1]` excluding `prevIdx` (when `slot > 0`) and excluding `safeWinner` when `slot === winnerSlotIndex - 1` (so slot `winnerSlotIndex - 1` never duplicates the winner at `winnerSlotIndex`). Pick one uniformly via `pickRandomIndex(candidates.length, options?.random)`.
+   - **Invariants:**
+     - `strip.length === safeTotal`.
+     - `strip[winnerSlotIndex] === items[safeWinner]`.
+     - When `items.length >= 2`, for every `1 <= s < strip.length`: `strip[s] !== strip[s - 1]`.
+
+6. **`truncateWheelLabel(label: string, maxChars = 18): string`**
+   - `const trimmed = label.trim();`
+   - If `!trimmed`: return `''`.
+   - `const limit = Math.max(1, Math.floor(maxChars));`
+   - If `trimmed.length <= limit`: return `trimmed`.
+   - If `limit === 1`: return `'…'`.
+   - Return `${trimmed.slice(0, limit - 1).trimEnd()}…`.
+
+7. **`getItemDisplayTitle(item: CollectionItem, titleField: CollectionField | null): string`**
+   - If `titleField`:
+     - `const raw = item.data[titleField.fieldKey];`
+     - If `raw !== null && raw !== undefined`:
+       - `const str = String(raw).trim();`
+       - If `str`: return `str`.
+   - Fallback: return `'Untitled Item'`.
+
+---
+
+### 14.4 Frozen Visual Component Contracts — Slice B
+
+#### A. `src/components/RandomChoiceWheel.tsx` (NEW)
+
+##### Frozen Props Interface
+```ts
+export interface WheelSliceItem {
+  id: string;
+  label: string;
+}
+
+export interface RandomChoiceWheelProps {
+  items: readonly WheelSliceItem[];
+  rotationDeg: number;
+  isSpinning: boolean;
+  spinKey: number;
+  highlightedIndex?: number | null;
+  onSpinComplete?: () => void;
+}
+```
+
+##### Visual & Behavioral Requirements
+1. **Warm Vintage SVG Geometry (`viewBox="0 0 400 400"`, responsive `w-full max-w-[340px] sm:max-w-[380px] aspect-square mx-auto`):**
+   - Center `(cx, cy) = (200, 200)`.
+   - **Double vintage outer rim:** outer `#3b3831` ring (`r = 190`, stroke `#3b3831`), inner `#e8dec8` cream bezel (`r = 180`), and slice disc (`r = 172`).
+   - **Slice rendering (matching Section 14.3 angle convention):**
+     - Colors computed via `getWheelSliceColors(items.length)`.
+     - Polar-to-Cartesian helper: `rad = ((angleDeg - 90) * Math.PI) / 180`, `x = 200 + r * Math.cos(rad)`, `y = 200 + r * Math.sin(rad)`.
+     - When `items.length === 1`: render a full `<circle cx={200} cy={200} r={172} fill={colors[0].bg} />` (avoiding degenerate SVG arc paths).
+     - When `items.length >= 2`: for slice `i`, draw wedge `<path>` from `startAngle = i * sliceAngle` to `endAngle = (i + 1) * sliceAngle` (`largeArcFlag = sliceAngle > 180 ? 1 : 0`) with subtle `#3b3831` divider stroke (`strokeWidth={1.25}`).
+     - When `!isSpinning && highlightedIndex === i`: apply subtle warm highlight stroke or emphasis so the winning wedge stands out cleanly.
+   - **Radial `<text>` labels along slice bisectors:**
+     - Bisector `midAngle = (i + 0.5) * sliceAngle`.
+     - Position label at radius `labelR = 112` along `midAngle`.
+     - Rotate text around `(lx, ly)` by `midAngle < 180 ? midAngle - 90 : midAngle + 90` with `textAnchor="middle"` and `dominantBaseline="central"` so labels radiate outward and remain legible on both halves of the wheel.
+     - Adaptive font size & truncation based on `items.length` (e.g., `13px` / `maxChars = 18` for `<= 6`, `11.5px` / `maxChars = 15` for `7..10`, `10px` / `maxChars = 12` for `11..16`), using `truncateWheelLabel`.
+   - **Stationary Top Pointer (12 o'clock):**
+     - Downward-pointing triangle (`#3b3831` fill with `#faf6ef` inner accent/stroke) overlapping the top rim at `x = 200`, clearly pointing into the winning slice.
+   - **Stationary Center Medallion:**
+     - Centered `#faf6ef` circle with `#3b3831` border (`r = 30`) and `Dice5` icon (`lucide-react`) in `#3b3831` (does NOT rotate with the wheel).
+2. **Smooth Rotation & `onSpinComplete` Lifecycle:**
+   - Rotate ONLY the wheel disc + slice labels group (`<g>` or wrapper) with `transform: rotate(${rotationDeg}deg)` and `transformOrigin: '200px 200px'` (or `50% 50%`).
+   - Transition duration:
+     - Normal motion: `isSpinning ? 'transform 4.2s cubic-bezier(0.12, 0.85, 0.18, 1)' : 'none'`.
+     - Reduced motion (`window.matchMedia('(prefers-reduced-motion: reduce)').matches`): `0.05s linear` (or immediate completion via short `60ms` timeout).
+   - Call `onSpinComplete` **exactly once per `spinKey`** when `isSpinning` is `true`: listen to `onTransitionEnd` (checking `e.propertyName === 'transform'`) with a safety fallback `setTimeout` (`4350ms` normal / `80ms` reduced motion) guarded by a `completedSpinKeyRef` so `onSpinComplete` never fires twice or gets stuck if a tab is backgrounded.
+
+---
+
+#### B. `src/components/RandomChoiceSlotReel.tsx` (NEW)
+
+##### Frozen Props Interface
+```ts
+export interface SlotReelItem {
+  id: string;
+  label: string;
+  subtitle?: string;
+  localCoverSrc?: string;
+  fallbackCoverSrc?: string;
+}
+
+export interface RandomChoiceSlotReelProps {
+  strip: readonly SlotReelItem[];
+  winnerSlotIndex: number;
+  isSpinning: boolean;
+  spinKey: number;
+  onSpinComplete?: () => void;
+}
+```
+
+##### Visual & Behavioral Requirements
+1. **Matching Vintage Editorial Frame:**
+   - Outer frame styled to match the wheel: `#3b3831` dark charcoal outer border (`border-[6px] border-[#3b3831]`), inner `#e8dec8` cream bezel (`ring-2 ring-inset ring-[#e8dec8]`), `rounded-3xl`, `bg-[#faf6ef]`, `w-full max-w-[420px] mx-auto`.
+2. **5-Row Viewport Geometry:**
+   - `ROW_HEIGHT = 56` (`56px` per row), `VISIBLE_ROWS = 5`, viewport height = `280px` (`h-[280px] overflow-hidden relative`).
+   - Center row is row index `2` (vertical offset `2 * 56 = 112px` from top of viewport).
+   - **Target `translateY` calculation:**
+     - To center `strip[winnerSlotIndex]` in row 2 of the viewport: `targetTranslateY = -(winnerSlotIndex - 2) * ROW_HEIGHT`.
+     - Idle / pre-spin initial offset: `0` (or `-(Math.min(2, Math.max(0, strip.length - 1)) - 2) * ROW_HEIGHT = 0`), then on `isSpinning` with a new `spinKey`, trigger CSS transition from `0px` (on the initial frame via `requestAnimationFrame` / double-rAF so the browser commits the start position before transitioning) to `targetTranslateY`.
+3. **Row Rendering:**
+   - Each row (`h-[56px] px-4 flex items-center gap-3 border-b border-[#e8dec8]/70`):
+     - Left vertical palette accent bar (`w-1.5 h-8 rounded-full shrink-0`) colored cyclically from `WHEEL_PALETTE[idx % WHEEL_PALETTE.length].bg`.
+     - Optional miniature cover (`w-8 h-10 rounded-md overflow-hidden bg-stone-200/70 shrink-0`) rendered with `<CoverImage localSrc={row.localCoverSrc} fallbackSrc={row.fallbackCoverSrc} alt={row.label} className="w-full h-full object-cover" loading="eager" />` when `row.localCoverSrc || row.fallbackCoverSrc` is present.
+     - Title (`text-sm font-semibold text-[#2d2a26] truncate`) and optional `subtitle` (`text-xs text-stone-500 truncate`).
+4. **Overlays & Selection Band:**
+   - Top & bottom cream gradient fade masks (`pointer-events-none`, `from-[#faf6ef] to-transparent`, height ~`84px`) so upper/lower rows recede softly.
+   - Highlighted center selection band (`top-[112px] h-[56px]`, `border-y-2 border-[#3b3831]/80 bg-amber-50/35 pointer-events-none`) with inward-pointing `#3b3831` triangular pointers on both the left and right edges.
+5. **Smooth Deceleration & `onSpinComplete` Lifecycle:**
+   - Normal motion: `transform 4.0s cubic-bezier(0.12, 0.88, 0.2, 1)`.
+   - Reduced motion (`prefers-reduced-motion: reduce`): jump to `targetTranslateY` with `60ms` completion timer.
+   - Fire `onSpinComplete` **exactly once per `spinKey`** via `onTransitionEnd` (`propertyName === 'transform'`) + `4150ms` safety fallback timer guarded by `completedSpinKeyRef`.
+
+---
+
+### 14.5 Modal & Workspace Integration — Slice C
+
+#### A. `src/components/RandomPickerModal.tsx` (NEW)
+
+##### Props Interface
+```ts
+export interface RandomPickerInitialFilters {
+  q: string;
+  fieldFilters: Record<string, string>;
+  statusUserId: string;
+  statusLabelId: string;
+}
+
+export interface RandomPickerModalProps {
+  collection: CollectionDetail;
+  initialItems: readonly CollectionItem[];
+  initialFacets: Record<string, string[]>;
+  initialFilters: RandomPickerInitialFilters;
+  onClose: () => void;
+  onOpenItem: (item: CollectionItem) => void;
+}
+```
+
+##### Required Behavior & UI
+1. **Warm Editorial Modal Shell:**
+   - Backdrop `fixed inset-0 z-50 bg-stone-950/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4`.
+   - Modal panel: `role="dialog"`, `aria-modal="true"`, `aria-labelledby="random-picker-title"`, warm cream surface `bg-[#faf7f2] border border-[#e6dccb] rounded-3xl shadow-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto`.
+   - Header: `font-editorial` title **`Choice Wheel`** (`id="random-picker-title"`), collection name subtitle (e.g., `Pick something at random from {collection.name}`), and close `X` button (`aria-label="Close Choice Wheel"`).
+   - Dismissible via `Escape` key or backdrop click (disabled or cleanly cancels pending spin timers on unmount).
+2. **Independent In-Modal Filtering (Zero Initial Flicker):**
+   - Initialize `modalQuery`, `modalFieldFilters`, `modalStatusUserId`, `modalStatusLabelId` from `initialFilters`, and seed `poolItems` immediately from `initialItems` and `facets` from `initialFacets` so the wheel/reel renders on frame 1 with zero loading flash.
+   - Collapsible **Filters** toggle row inside the modal (collapsed by default, showing active filter count badge if any filters are active).
+   - When expanded, shows:
+     - In-modal search input (`q`),
+     - Filterable collection field `<select>` dropdowns (identical options logic to `CollectionWorkspace`: boolean `Yes`/`No`, `facets[fieldKey]`, or `field.options`),
+     - Status member & status label `<select>` dropdowns (only when `collection.statusTrackingEnabled && collection.statusLabels.length > 0 && collection.trackedMembers.length > 0` — automatically hidden for read-only Guests since `trackedMembers` is empty),
+     - `Reset` button when any filter is active.
+   - Whenever modal filters change (debounced `200ms` for search input, immediate for `<select>`), query `GET /api/collections/${collection.id}/items?...&pageSize=500` via `apiRequest<ItemsResponse>` with stale-request guard (`reqIdRef`).
+   - Show an inline `role="alert"` error banner if the request fails without wiping existing controls.
+3. **Session Exclusions (`excludedIds`):**
+   - Maintain `excludedIds: Set<string>` in modal state.
+   - `eligibleItems = poolItems.filter((it) => !excludedIds.has(it.id))`.
+   - When `excludedIds.size > 0`, display a compact pill (`{excludedIds.size} excluded · Restore all`) that clears `excludedIds` and resets winner state.
+   - Note: Changing in-modal filters resets `winner` and cancels any active spin, while keeping or optionally preserving `excludedIds` (resetting `winner` to `null` ensures stale winners from previous filters are never displayed).
+4. **Adaptive Wheel vs. Slot Reel Stage:**
+   - Compute `mode = getPickerMode(eligibleItems.length)` (`<= 16` → `'wheel'`, `> 16` → `'slot'`).
+   - Resolve `titleField = getPrimaryTitleField(collection.fields)` and `coverField = getCoverField(collection.fields)`.
+   - **Empty pool state (`eligibleItems.length === 0`):**
+     - Show a friendly empty message (`No matching items to pick from`) with quick action buttons (`Restore excluded items` if `excludedIds.size > 0` and/or `Clear filters` if filters are active).
+   - **Wheel mode (`mode === 'wheel'`):**
+     - Map `eligibleItems` to `WheelSliceItem[]` using `getItemDisplayTitle(item, titleField)`.
+     - Maintain `wheelRotationDeg` (`0` initially), `spinKey`, `isSpinning`, `pendingWinner`, `winner`, `winnerIndex`.
+     - On **SPIN**:
+       1. `const idx = pickRandomIndex(eligibleItems.length);`
+       2. `const extraSpins = 5 + pickRandomIndex(3);` (5, 6, or 7 full rotations).
+       3. `const jitter = (Math.random() - 0.5) * 0.6;` (`[-0.3, 0.3]`).
+       4. `const nextRot = computeWheelTargetRotation(wheelRotationDeg, idx, eligibleItems.length, extraSpins, jitter);`
+       5. Set `winner = null`, `pendingWinner = eligibleItems[idx]`, `winnerIndex = idx`, `wheelRotationDeg = nextRot`, `spinKey += 1`, `isSpinning = true`.
+     - On `onSpinComplete`: set `isSpinning = false`, `winner = pendingWinner`.
+   - **Slot mode (`mode === 'slot'`):**
+     - Maintain `slotStrip: SlotReelItem[]` (initialized from `eligibleItems` preview when idle so the reel always looks populated before the first spin), `slotWinnerIndex`, `spinKey`, `isSpinning`, `pendingWinner`, `winner`.
+     - Helper maps each `CollectionItem` to `SlotReelItem` (`id`, `label: getItemDisplayTitle(item, titleField)`, optional `subtitle` from first non-title `showOnCard` text field, `localCoverSrc: coverField ? item.localImages?.[coverField.fieldKey] : undefined`, `fallbackCoverSrc: coverField && typeof item.data[coverField.fieldKey] === 'string' ? item.data[coverField.fieldKey] : undefined`).
+     - On **SPIN**:
+       1. `const idx = pickRandomIndex(eligibleItems.length);`
+       2. `const { strip, winnerSlotIndex } = buildSlotReelStrip(eligibleItems, idx);`
+       3. Set `winner = null`, `pendingWinner = eligibleItems[idx]`, `slotStrip = strip.map(toSlotReelItem)`, `slotWinnerIndex = winnerSlotIndex`, `spinKey += 1`, `isSpinning = true`.
+     - On `onSpinComplete`: set `isSpinning = false`, `winner = pendingWinner`.
+5. **Primary SPIN CTA & Pool Caption:**
+   - Dark charcoal pill button (`bg-[#2d2a26] hover:bg-[#1f1d1a] disabled:opacity-50 text-[#faf6ef] rounded-full px-10 py-3 text-sm font-bold tracking-[0.18em] uppercase shadow-md cursor-pointer`) reading **`SPIN`** (or **`SPINNING...`** while `isSpinning`), disabled when `isSpinning || eligibleItems.length === 0 || loadingPool`.
+   - Caption beneath button:
+     - When unfiltered & no exclusions: `Random pick from {eligibleItems.length} {eligibleItems.length === 1 ? 'item' : 'items'}` (plus `(slot reel)` subtle indicator when `mode === 'slot'`).
+     - When filtered or excluded: `Random pick from {eligibleItems.length} of {collection.itemCount} items`.
+6. **Winner Result Card (shown when `!isSpinning && winner`):**
+   - Warm white card (`bg-white border border-[#e6dccb] rounded-2xl p-4 shadow-sm`) displaying:
+     - Optional cover thumbnail (`CoverImage`, `w-14 h-20 rounded-xl object-cover shrink-0`),
+     - Title (`font-editorial text-xl font-semibold text-stone-900`),
+     - Up to 3 `showOnCard` metadata chips (excluding `titleField`, `coverField`, `image`, and `currency` fields, formatted via `formatFieldValue` and skipping empty values),
+     - Action buttons:
+       - **`Open Item`** (primary dark charcoal button): calls `onOpenItem(winner)`.
+       - **`Spin Again`** (secondary stone button): immediately triggers a new spin on the current `eligibleItems` (disabled if `eligibleItems.length === 0`).
+       - **`Exclude & Spin Again`** (secondary outline button, shown when `eligibleItems.length > 1`): adds `winner.id` to `excludedIds` and immediately starts a new spin on the remaining `eligibleItems.filter((it) => it.id !== winner.id)`.
+
+---
+
+#### B. `src/components/CollectionWorkspace.tsx` (MODIFY)
+
+1. Import `Dices` from `'lucide-react'` and `RandomPickerModal` from `'./RandomPickerModal'`.
+2. Add state:
+   ```ts
+   const [pickerOpen, setPickerOpen] = useState(false);
+   ```
+3. Reset `setPickerOpen(false)` inside the `collectionId` change reset `useEffect` (alongside `setModalItem(undefined)` and `setFiltersOpen(false)`).
+4. Compute total collection item count:
+   ```ts
+   const totalCollectionItems = itemsData?.totalUnfiltered ?? collection.itemCount;
+   ```
+5. **Compact Toolbar Button (`Random`):**
+   - In the single-row toolbar's right controls group (right next to the `Filters` button and Grid/List toggle), render whenever `totalCollectionItems > 0` (for **both** editors AND read-only Guests):
+     ```tsx
+     {totalCollectionItems > 0 && (
+       <button
+         type="button"
+         onClick={() => setPickerOpen(true)}
+         className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border bg-amber-50/80 hover:bg-amber-100/80 text-amber-900 border-amber-200/90 text-xs font-semibold transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/30"
+         title="Pick a random item"
+         aria-label="Random picker"
+       >
+         <Dices className="w-3.5 h-3.5 shrink-0" />
+         <span className="hidden sm:inline">Random</span>
+       </button>
+     )}
+     ```
+   - Keeping the text label `hidden sm:inline` ensures the compact single-row toolbar still fits cleanly on `390px` mobile viewports with zero horizontal overflow.
+6. **Render `<RandomPickerModal />`:**
+   ```tsx
+   {pickerOpen && (
+     <RandomPickerModal
+       collection={collection}
+       initialItems={items}
+       initialFacets={itemsData?.facets ?? {}}
+       initialFilters={{
+         q: debouncedSearch,
+         fieldFilters,
+         statusUserId,
+         statusLabelId,
+       }}
+       onClose={() => setPickerOpen(false)}
+       onOpenItem={(item) => {
+         setPickerOpen(false);
+         setModalItem(item);
+       }}
+     />
+   )}
+   ```
+
+---
+
+### 14.6 Security & Privacy Invariants
+
+1. **Guest Read-Only Compliance:** The entire Random Picker feature performs **only `GET`** requests (`GET /api/collections/:id/items`). It never mutates database state, so read-only Guests can spin the wheel/slot reel freely without triggering `enforceGuestReadOnly` (`403`).
+2. **Guest Hidden-Field & Search-Oracle Protection:**
+   - All in-modal filter requests go through `GET /api/collections/:id/items`, which strips `hiddenFromGuests` fields, strips `memberStatuses`/`trackedMembers`, and restricts search/filter matching strictly to visible fields.
+   - `RandomPickerModal` renders only `collection.fields` (already filtered for Guests by `GET /api/collections/:id`), hides member/status filters when `collection.trackedMembers.length === 0`, and never exposes hidden field values on wheel slices, slot rows, or winner metadata chips.
+3. **Cover URL Safety:** All cover thumbnails in `RandomChoiceSlotReel` and `RandomPickerModal` use the existing `<CoverImage />` component (`referrerPolicy="no-referrer"`, local volume cache first with safe fallback).
+4. **XSS Safety:** All item titles and metadata values are rendered as plain React/SVG text nodes (no `dangerouslySetInnerHTML`).
+
+---
+
+### 14.7 Edge Cases
+
+1. **Empty Collection (`totalCollectionItems === 0`):** The **Random** toolbar button is hidden cleanly.
+2. **Single Eligible Item (`eligibleItems.length === 1`):**
+   - `getPickerMode(1)` returns `'wheel'`.
+   - `RandomChoiceWheel` renders a full `<circle>` (no degenerate SVG arc path) with the single item's label, spins cleanly, lands on index `0`, and reveals the winner. `Exclude & Spin Again` is hidden when `eligibleItems.length <= 1`.
+3. **Boundary Between Wheel & Slot (`16` vs `17` items):**
+   - Exactly `16` eligible items → `'wheel'`; `17` eligible items → `'slot'`.
+   - Excluding 1 item from a `17`-item pool via **Exclude & Spin Again** transitions cleanly to the `16`-item `'wheel'` mode on the next spin!
+4. **Adjacent & Wrap-Around Slice Colors (`count = 7`, `count = 13`):**
+   - `getWheelSliceColors` ensures slice `count - 1` never shares a color with slice `0` or slice `count - 2`.
+5. **All Items Excluded or Filter Matches 0 Items:**
+   - `SPIN` button is disabled, empty-pool card offers **Restore excluded items** / **Clear filters**.
+6. **Reduced Motion (`prefers-reduced-motion: reduce`):**
+   - Both `RandomChoiceWheel` and `RandomChoiceSlotReel` complete spins nearly instantaneously without prolonged spinning animations and still invoke `onSpinComplete` reliably.
+7. **Collection Switch or Modal Close Mid-Spin:**
+   - Switching collections resets `pickerOpen` to `false`; unmounting cancels any pending fallback timers so `onSpinComplete` never fires on an unmounted component.
+8. **Items With Missing Title Field or Long Multilingual Titles:**
+   - `getItemDisplayTitle` falls back to `'Untitled Item'`; `truncateWheelLabel` trims and appends `…` cleanly for Cyrillic, Latin, and numeric titles.
+
+---
+
+### 14.8 Testable Acceptance Criteria
+
+#### Automated Verification
+1. **`npm run lint`** passes with zero TypeScript errors (`"strict": true`).
+2. **`npm test`** passes including all new tests in `tests/unit/randomPicker.test.ts` covering every exported function in `src/lib/randomPicker.ts`:
+   - `WHEEL_MAX_ITEMS === 16` and `WHEEL_PALETTE` length `6` with valid `{ bg, text }` pairs.
+   - `getPickerMode`: `0`, `1`, `16` → `'wheel'`; `17`, `100` → `'slot'`.
+   - `getWheelSliceColors`: `0` → `[]`, `1` → 1 color, and for every `count` from `2` to `16` (explicitly including `7` and `13`), no two adjacent slices share a color AND slice `count - 1` does not match slice `0`.
+   - `pickRandomIndex`: `<= 0` → `-1`; `1` → `0`; deterministic injectable `random` covers `0`, middle, `count - 1`, and clamps out-of-range values; default crypto/random path always returns integer in `[0, count - 1]`.
+   - `computeWheelTargetRotation`: monotonically increases across consecutive spins; for every `sliceCount ∈ [1, 2, 3, 6, 7, 12, 16]`, every `winnerIndex ∈ [0, sliceCount - 1]`, and jitter values `[-0.5, -0.3, 0, 0.3, 0.5]`, the resulting `localAngleAtPointer` resolves strictly to `winnerIndex` and stays at least `0.19 * sliceAngle` away from slice boundaries.
+   - `buildSlotReelStrip`: empty items → `{ strip: [], winnerSlotIndex: -1 }`; single item → all slots equal `items[0]`; `items.length === 2` and `items.length >= 3` → default length `42`, `winnerSlotIndex === 36`, `strip[36] === items[winnerIndex]`, and strictly zero back-to-back duplicates across the entire strip; custom `totalSlots`/`targetIndex` respected.
+   - `truncateWheelLabel`: trims whitespace, returns unchanged when `<= maxChars`, appends `…` within `maxChars` when longer, handles empty strings.
+   - `getItemDisplayTitle`: returns trimmed title field value, falls back to `'Untitled Item'` when `titleField` is `null` or value is missing/blank.
+3. **`npm run build`** succeeds cleanly (both Vite client bundle and `dist/server.cjs`).
+4. **PostgreSQL 16 Integration Suite** (`TEST_DATABASE_URL=... node --test 'tests/integration/api.integration.mjs'`) passes with zero regressions.
+
+#### End-to-End UI Verification (Desktop `>= 1280px` & Mobile `~390×844`)
+5. **Wheel Mode (`<= 16` items):**
+   - Opening a collection with `1..16` items shows the **Random** (`Dices`) toolbar button without overflowing the toolbar on mobile or desktop.
+   - Clicking **Random** opens the warm cream **Choice Wheel** modal showing the vintage SVG wheel with non-adjacent slice colors, top pointer, and center `Dice5` medallion.
+   - Clicking **SPIN** smoothly rotates the wheel, lands with the winning slice squarely under the 12 o'clock pointer, and displays the winner card with **Open Item**, **Spin Again**, and **Exclude & Spin Again**.
+   - Clicking **Exclude & Spin Again** excludes the previous winner, shows the excluded-count restore pill, and spins again; clicking **Open Item** closes the picker and opens `DynamicItemModal` for that exact item.
+6. **Slot Reel Mode (`> 16` items):**
+   - Opening a collection with `> 16` items (or clearing filters to exceed 16 items) renders the vintage-framed 5-row vertical slot reel; clicking **SPIN** smoothly decelerates and centers the winning item between the left/right pointers and displays the matching winner card.
+7. **In-Modal Filters & Guest Access:**
+   - Expanding the in-modal Filters drawer and filtering by a field or search query updates the eligible pool count and switches between Wheel and Slot modes dynamically.
+   - A read-only Guest sees the **Random** button, can spin and open items read-only, and never sees hidden fields or member/status filters.
