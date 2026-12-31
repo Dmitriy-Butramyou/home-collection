@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef } from 'react';
 import { WHEEL_PALETTE } from '../lib/randomPicker';
 import { CoverImage } from './CoverImage';
 
@@ -39,6 +39,8 @@ export const RandomChoiceSlotReel: React.FC<RandomChoiceSlotReelProps> = ({
   spinKey,
   onSpinComplete,
 }) => {
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const activeAnimationRef = useRef<Animation | null>(null);
   const completedSpinKeyRef = useRef<number>(0);
   const onSpinCompleteRef = useRef(onSpinComplete);
   onSpinCompleteRef.current = onSpinComplete;
@@ -47,11 +49,6 @@ export const RandomChoiceSlotReel: React.FC<RandomChoiceSlotReelProps> = ({
     strip.length > 0 && winnerSlotIndex >= 0
       ? -(winnerSlotIndex - CENTER_ROW_INDEX) * ROW_HEIGHT
       : 0;
-
-  const [translateY, setTranslateY] = useState<number>(() =>
-    spinKey > 0 && !isSpinning ? targetTranslateY : 0
-  );
-  const [transitionEnabled, setTransitionEnabled] = useState<boolean>(false);
 
   const reducedMotion = prefersReducedMotion();
 
@@ -62,18 +59,35 @@ export const RandomChoiceSlotReel: React.FC<RandomChoiceSlotReelProps> = ({
     onSpinCompleteRef.current?.();
   }, [isSpinning, spinKey]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+
+    const cancelActiveAnimation = () => {
+      const existing = activeAnimationRef.current;
+      if (existing) {
+        existing.onfinish = null;
+        existing.cancel();
+        activeAnimationRef.current = null;
+      }
+    };
+
     if (!isSpinning) {
-      setTransitionEnabled(false);
-      setTranslateY(spinKey > 0 ? targetTranslateY : 0);
+      cancelActiveAnimation();
+      el.style.transition = '';
+      el.style.transform = `translate3d(0, ${spinKey > 0 ? targetTranslateY : 0}px, 0)`;
       return;
     }
 
-    if (spinKey <= 0) return;
+    if (spinKey <= 0 || completedSpinKeyRef.current === spinKey) {
+      return;
+    }
+
+    cancelActiveAnimation();
+    el.style.transition = '';
 
     if (reducedMotion) {
-      setTransitionEnabled(false);
-      setTranslateY(targetTranslateY);
+      el.style.transform = `translate3d(0, ${targetTranslateY}px, 0)`;
 
       const timerId = window.setTimeout(() => {
         notifyComplete();
@@ -84,27 +98,64 @@ export const RandomChoiceSlotReel: React.FC<RandomChoiceSlotReelProps> = ({
       };
     }
 
-    setTransitionEnabled(false);
-    setTranslateY(0);
+    if (typeof el.animate === 'function') {
+      el.style.transform = 'translate3d(0, 0px, 0)';
 
-    let raf2Id: number | null = null;
-    const raf1Id = window.requestAnimationFrame(() => {
-      raf2Id = window.requestAnimationFrame(() => {
-        setTransitionEnabled(true);
-        setTranslateY(targetTranslateY);
-      });
-    });
+      const anim = el.animate(
+        [
+          { transform: 'translate3d(0, 0px, 0)' },
+          { transform: `translate3d(0, ${targetTranslateY}px, 0)` },
+        ],
+        {
+          duration: SPIN_DURATION_MS,
+          easing: 'cubic-bezier(0.12, 0.88, 0.2, 1)',
+          fill: 'forwards',
+        }
+      );
+      activeAnimationRef.current = anim;
+
+      let settled = false;
+      const finishAnimation = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(fallbackTimerId);
+        el.style.transform = `translate3d(0, ${targetTranslateY}px, 0)`;
+        anim.onfinish = null;
+        anim.cancel();
+        if (activeAnimationRef.current === anim) {
+          activeAnimationRef.current = null;
+        }
+        notifyComplete();
+      };
+
+      const fallbackTimerId = window.setTimeout(finishAnimation, SPIN_FALLBACK_MS);
+      anim.onfinish = finishAnimation;
+
+      return () => {
+        settled = true;
+        window.clearTimeout(fallbackTimerId);
+        anim.onfinish = null;
+        anim.cancel();
+        if (activeAnimationRef.current === anim) {
+          activeAnimationRef.current = null;
+        }
+      };
+    }
+
+    // Fallback when Web Animations API is unavailable
+    el.style.transition = 'none';
+    el.style.transform = 'translate3d(0, 0px, 0)';
+    void el.offsetHeight;
+    el.style.transition = `transform ${SPIN_DURATION_MS / 1000}s cubic-bezier(0.12, 0.88, 0.2, 1)`;
+    el.style.transform = `translate3d(0, ${targetTranslateY}px, 0)`;
 
     const fallbackTimerId = window.setTimeout(() => {
       notifyComplete();
     }, SPIN_FALLBACK_MS);
 
     return () => {
-      window.cancelAnimationFrame(raf1Id);
-      if (raf2Id !== null) {
-        window.cancelAnimationFrame(raf2Id);
-      }
       window.clearTimeout(fallbackTimerId);
+      el.style.transition = '';
     };
   }, [isSpinning, spinKey, targetTranslateY, reducedMotion, notifyComplete]);
 
@@ -120,13 +171,8 @@ export const RandomChoiceSlotReel: React.FC<RandomChoiceSlotReelProps> = ({
       >
         {/* Scrolling reel strip */}
         <div
+          ref={stripRef}
           className="will-change-transform"
-          style={{
-            transform: `translate3d(0, ${translateY}px, 0)`,
-            transition: transitionEnabled
-              ? `transform ${SPIN_DURATION_MS / 1000}s cubic-bezier(0.12, 0.88, 0.2, 1)`
-              : 'none',
-          }}
           onTransitionEnd={(e) => {
             if (e.target === e.currentTarget && e.propertyName === 'transform') {
               notifyComplete();
@@ -136,6 +182,8 @@ export const RandomChoiceSlotReel: React.FC<RandomChoiceSlotReelProps> = ({
           {strip.map((row, idx) => {
             const accent = WHEEL_PALETTE[idx % WHEEL_PALETTE.length];
             const hasCover = Boolean(row.localCoverSrc || row.fallbackCoverSrc);
+            const coverLoading =
+              idx < 6 || Math.abs(idx - winnerSlotIndex) <= 3 ? 'eager' : 'lazy';
 
             return (
               <div
@@ -155,7 +203,7 @@ export const RandomChoiceSlotReel: React.FC<RandomChoiceSlotReelProps> = ({
                       fallbackSrc={row.fallbackCoverSrc}
                       alt={row.label}
                       className="w-full h-full object-cover"
-                      loading="eager"
+                      loading={coverLoading}
                     />
                   </div>
                 )}
