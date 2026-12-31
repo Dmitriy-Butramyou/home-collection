@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Dice5 } from 'lucide-react';
 import { getWheelSliceColors, truncateWheelLabel } from '../lib/randomPicker';
 
@@ -63,6 +63,9 @@ export const RandomChoiceWheel: React.FC<RandomChoiceWheelProps> = ({
   highlightedIndex = null,
   onSpinComplete,
 }) => {
+  const wheelRef = useRef<HTMLDivElement | null>(null);
+  const currentRenderedDegRef = useRef<number>(isSpinning ? 0 : rotationDeg);
+  const activeAnimationRef = useRef<Animation | null>(null);
   const completedSpinKeyRef = useRef<number>(0);
   const onSpinCompleteRef = useRef(onSpinComplete);
   onSpinCompleteRef.current = onSpinComplete;
@@ -76,19 +79,112 @@ export const RandomChoiceWheel: React.FC<RandomChoiceWheelProps> = ({
     onSpinCompleteRef.current?.();
   }, [isSpinning, spinKey]);
 
-  useEffect(() => {
-    if (!isSpinning || spinKey <= 0) return;
-    if (completedSpinKeyRef.current === spinKey) return;
+  useLayoutEffect(() => {
+    const el = wheelRef.current;
+    if (!el) return;
 
-    const delay = reducedMotion ? REDUCED_MOTION_FALLBACK_MS : SPIN_FALLBACK_MS;
-    const timerId = window.setTimeout(() => {
+    const cancelActiveAnimation = () => {
+      const existing = activeAnimationRef.current;
+      if (existing) {
+        existing.onfinish = null;
+        existing.cancel();
+        activeAnimationRef.current = null;
+      }
+    };
+
+    if (!isSpinning) {
+      cancelActiveAnimation();
+      el.style.transition = '';
+      el.style.transform = `rotate(${rotationDeg}deg)`;
+      currentRenderedDegRef.current = rotationDeg;
+      return;
+    }
+
+    if (spinKey <= 0 || completedSpinKeyRef.current === spinKey) {
+      return;
+    }
+
+    cancelActiveAnimation();
+    el.style.transition = '';
+
+    const fromDeg = currentRenderedDegRef.current;
+    const toDeg = rotationDeg;
+
+    if (reducedMotion) {
+      el.style.transform = `rotate(${toDeg}deg)`;
+      currentRenderedDegRef.current = toDeg;
+
+      const timerId = window.setTimeout(() => {
+        notifyComplete();
+      }, REDUCED_MOTION_FALLBACK_MS);
+
+      return () => {
+        window.clearTimeout(timerId);
+      };
+    }
+
+    if (typeof el.animate === 'function') {
+      el.style.transform = `rotate(${fromDeg}deg)`;
+
+      const anim = el.animate(
+        [
+          { transform: `rotate(${fromDeg}deg)` },
+          { transform: `rotate(${toDeg}deg)` },
+        ],
+        {
+          duration: SPIN_DURATION_MS,
+          easing: 'cubic-bezier(0.12, 0.85, 0.18, 1)',
+          fill: 'forwards',
+        }
+      );
+      activeAnimationRef.current = anim;
+
+      let settled = false;
+      const finishAnimation = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(fallbackTimerId);
+        el.style.transform = `rotate(${toDeg}deg)`;
+        currentRenderedDegRef.current = toDeg;
+        anim.onfinish = null;
+        anim.cancel();
+        if (activeAnimationRef.current === anim) {
+          activeAnimationRef.current = null;
+        }
+        notifyComplete();
+      };
+
+      const fallbackTimerId = window.setTimeout(finishAnimation, SPIN_FALLBACK_MS);
+      anim.onfinish = finishAnimation;
+
+      return () => {
+        settled = true;
+        window.clearTimeout(fallbackTimerId);
+        anim.onfinish = null;
+        anim.cancel();
+        if (activeAnimationRef.current === anim) {
+          activeAnimationRef.current = null;
+        }
+      };
+    }
+
+    // Fallback when Web Animations API is unavailable
+    el.style.transition = 'none';
+    el.style.transform = `rotate(${fromDeg}deg)`;
+    void el.offsetHeight;
+    el.style.transition = `transform ${SPIN_DURATION_MS / 1000}s cubic-bezier(0.12, 0.85, 0.18, 1)`;
+    el.style.transform = `rotate(${toDeg}deg)`;
+    currentRenderedDegRef.current = toDeg;
+
+    const fallbackTimerId = window.setTimeout(() => {
       notifyComplete();
-    }, delay);
+    }, SPIN_FALLBACK_MS);
 
     return () => {
-      window.clearTimeout(timerId);
+      window.clearTimeout(fallbackTimerId);
+      el.style.transition = '';
     };
-  }, [isSpinning, spinKey, reducedMotion, notifyComplete]);
+  }, [isSpinning, spinKey, rotationDeg, reducedMotion, notifyComplete]);
 
   const colors = useMemo(() => getWheelSliceColors(items.length), [items.length]);
 
@@ -110,12 +206,6 @@ export const RandomChoiceWheel: React.FC<RandomChoiceWheelProps> = ({
     highlightedIndex < items.length
       ? highlightedIndex
       : null;
-
-  const transitionValue = isSpinning
-    ? reducedMotion
-      ? 'transform 0.05s linear'
-      : `transform ${SPIN_DURATION_MS / 1000}s cubic-bezier(0.12, 0.85, 0.18, 1)`
-    : 'none';
 
   return (
     <div
@@ -146,12 +236,9 @@ export const RandomChoiceWheel: React.FC<RandomChoiceWheelProps> = ({
 
       {/* Rotating wheel disc + slice labels */}
       <div
+        ref={wheelRef}
         className="absolute inset-0 w-full h-full will-change-transform"
-        style={{
-          transform: `rotate(${rotationDeg}deg)`,
-          transformOrigin: '50% 50%',
-          transition: transitionValue,
-        }}
+        style={{ transformOrigin: '50% 50%' }}
         onTransitionEnd={(e) => {
           if (e.target === e.currentTarget && e.propertyName === 'transform') {
             notifyComplete();
