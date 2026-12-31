@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowUpDown,
   Coins,
+  Dices,
   Download,
   Eye,
   EyeOff,
@@ -43,6 +44,7 @@ import type {
 } from '../types';
 import { DynamicItemCard } from './DynamicItemCard';
 import { DynamicItemModal } from './DynamicItemModal';
+import { RandomPickerModal } from './RandomPickerModal';
 import {
   StatusProgressDashboard,
   StatusProgressDashboardSkeleton,
@@ -104,9 +106,10 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [pricesRevealed, setPricesRevealed] = useState(false);
 
-  // Item modal
+  // Item modal & Random picker modal
   const [modalItem, setModalItem] = useState<CollectionItem | null | undefined>(undefined);
   // undefined = closed, null = create, CollectionItem = view/edit
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const lastHandledAddNonceRef = useRef(addItemRequestNonce ?? 0);
   const prevCollectionIdRef = useRef(collectionId);
@@ -132,6 +135,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
     setError(null);
     setPricesRevealed(false);
     setModalItem(undefined);
+    setPickerOpen(false);
     setSearchInput('');
     setDebouncedSearch('');
     setFieldFilters({});
@@ -498,6 +502,7 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
     (f) => f.fieldType !== 'image' && f.fieldType !== 'textarea'
   );
   const items = itemsData?.items ?? [];
+  const totalCollectionItems = itemsData?.totalUnfiltered ?? collection.itemCount;
 
   const { statusDashboardMode, showStandardSummaryPills } = resolveWorkspaceStatusDisplayState({
     collection,
@@ -889,6 +894,19 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
               </button>
             )}
 
+            {totalCollectionItems > 0 && (
+              <button
+                type="button"
+                onClick={() => setPickerOpen(true)}
+                className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border bg-amber-50/80 hover:bg-amber-100/80 text-amber-900 border-amber-200/90 text-xs font-semibold transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/30"
+                title="Pick a random item"
+                aria-label="Random picker"
+              >
+                <Dices className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Random</span>
+              </button>
+            )}
+
             <div className="inline-flex bg-stone-100 p-0.5 sm:p-1 rounded-xl border border-stone-200/80 shrink-0">
               <button
                 type="button"
@@ -1125,6 +1143,26 @@ export const CollectionWorkspace: React.FC<CollectionWorkspaceProps> = ({
             loadItems();
           }}
           onUpdateStatus={handleUpdateStatus}
+        />
+      )}
+
+      {/* Random Choice Wheel & Slot-Machine Picker Modal */}
+      {pickerOpen && (
+        <RandomPickerModal
+          collection={collection}
+          initialItems={items}
+          initialFacets={itemsData?.facets ?? {}}
+          initialFilters={{
+            q: debouncedSearch,
+            fieldFilters,
+            statusUserId,
+            statusLabelId,
+          }}
+          onClose={() => setPickerOpen(false)}
+          onOpenItem={(item) => {
+            setPickerOpen(false);
+            setModalItem(item);
+          }}
         />
       )}
     </main>
